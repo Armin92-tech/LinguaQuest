@@ -1,0 +1,1728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LinguaQuest - 100 English Units</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Inter Font -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #f7f7f7; }
+        .progress-bar-fill {
+            transition: width 0.3s ease-in-out;
+            background-image: linear-gradient(to right, #00C6FF, #0072FF);
+        }
+        .correct { background-color: #d1fae5; border-color: #10b981; }
+        .incorrect { background-color: #fee2e2; border-color: #ef4444; }
+        /* Custom scrollbar for better look */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-thumb { background-color: #a8a8a8; border-radius: 4px; }
+        ::-webkit-scrollbar-track { background-color: #f0f0f0; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Main Application Container -->
+    <div id="app" class="flex flex-col flex-grow items-center justify-start p-4">
+
+        <!-- Loading / Firebase Initialization Screen -->
+        <div id="loading-screen" class="absolute inset-0 bg-white flex flex-col items-center justify-center z-50 transition-opacity duration-500">
+            <svg class="animate-spin -ml-1 mr-3 h-10 w-10 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p class="mt-4 text-gray-600 font-semibold">Preparing your LinguaQuest (100 Units)...</p>
+        </div>
+
+        <!-- Header: Score and Hearts -->
+        <header id="game-header" class="w-full max-w-lg mb-6 flex justify-between items-center bg-white p-4 rounded-xl shadow-lg transition-all duration-300 transform scale-0 opacity-0">
+            <div class="flex items-center text-xl font-bold text-gray-700">
+                <span id="score-display" class="mr-2">0</span>
+                <span title="Score Points">⭐</span>
+            </div>
+            <div id="hearts-display" class="flex items-center text-xl font-bold text-red-500 space-x-1">
+                <span title="Lives">❤️</span>
+                <span title="Lives">❤️</span>
+                <span title="Lives">❤️</span>
+            </div>
+        </header>
+
+        <!-- Game Content Area -->
+        <main id="game-container" class="w-full max-w-lg flex flex-col items-center flex-grow">
+            <!-- Content will be injected here (Lesson View, Question View, etc.) -->
+        </main>
+
+        <!-- Feedback Modal (Starts hidden) -->
+        <div id="feedback-modal" class="fixed inset-x-0 bottom-0 transform translate-y-full transition-transform duration-300 z-40 p-4 shadow-2xl rounded-t-xl bg-white">
+            <div id="feedback-message" class="text-2xl font-bold mb-3"></div>
+            <div id="feedback-details" class="text-gray-600 mb-6"></div>
+            <button id="next-button" class="w-full p-4 text-white font-bold rounded-xl text-lg transition-all duration-200 hover:opacity-90 active:scale-[.98] shadow-md"></button>
+        </div>
+
+    </div>
+
+    <!-- Firebase Imports and Setup -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Optional: Enable Firestore debug logs for better visibility
+        setLogLevel('Debug');
+
+        // Global Variables
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'linguaquest-default-app';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db = null;
+        let auth = null;
+        let userId = null;
+        let unsubscribeSnapshot = null;
+        let isAuthReady = false;
+
+        // --- GAME DATA & STATE ---
+
+        // Lesson content is set up for English grammar and vocabulary (100 units total).
+        const LESSONS = [
+            // Units 1-3 (Original)
+            {
+                id: 1,
+                title: "Unit 1: Nouns and Articles (A/An)",
+                minScore: 0,
+                questions: [
+                    { type: "grammar", prompt: "Choose the correct article for the word 'apple'.", text: "The correct article is:", correct: "an", options: ["a", "an", "the", "none"] },
+                    { type: "vocabulary", prompt: "What is the plural form of the noun 'child'?", text: "Plural of 'child':", correct: "children", options: ["childs", "child's", "children", "the child"] },
+                    { type: "grammar", prompt: "Complete the sentence with the correct common noun: 'The ___ is flying high in the sky.'", text: "Fill in the blank:", correct: "bird", options: ["fast", "green", "quickly", "bird"] },
+                    { type: "vocabulary", prompt: "Which of these nouns is generally considered uncountable?", text: "Uncountable Noun:", correct: "water", options: ["book", "chair", "water", "apple"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'I have ___ dog that loves to fetch.'", text: "I have ___ dog.", correct: "a", options: ["an", "a", "the", "some"] },
+                ]
+            },
+            {
+                id: 2,
+                title: "Unit 2: Simple Verbs and Tenses",
+                minScore: 250,
+                questions: [
+                    { type: "grammar", prompt: "Choose the simple past tense form of the verb 'run'.", text: "Past tense of 'run':", correct: "ran", options: ["runned", "running", "ran", "runs"] },
+                    { type: "grammar", prompt: "Select the correct present tense verb to complete the sentence: 'She ___ to school every day.'", text: "She ___ to school.", correct: "goes", options: ["go", "goes", "went", "going"] },
+                    { type: "vocabulary", prompt: "What is the base form (infinitive) of the verb 'was'?", text: "Base form of 'was':", correct: "be", options: ["am", "is", "were", "be"] },
+                    { type: "grammar", prompt: "Identify the auxiliary verb in the sentence: 'He has eaten all the cake.'", text: "Auxiliary verb:", correct: "has", options: ["he", "eaten", "has", "all"] },
+                    { type: "grammar", prompt: "Fill in the blank with the correct verb form: 'They ___ playing outside right now.'", text: "They ___ playing.", correct: "are", options: ["is", "am", "are", "was"] },
+                ]
+            },
+            {
+                id: 3,
+                title: "Unit 3: Adjectives and Adverbs (Manner)",
+                minScore: 500,
+                questions: [
+                    { type: "grammar", prompt: "Identify the adjective in the phrase: 'The tall, green tree.'", text: "The adjective is:", correct: "tall", options: ["the", "tree", "tall", "and"] },
+                    { type: "grammar", prompt: "Which word is the adverb in the sentence: 'He drives very carefully on the highway.'?", text: "The adverb is:", correct: "carefully", options: ["he", "drives", "very", "carefully"] },
+                    { type: "vocabulary", prompt: "What is the comparative form of the adjective 'good'?", text: "Comparative of 'good':", correct: "better", options: ["gooder", "best", "more good", "better"] },
+                    { type: "vocabulary", prompt: "What is the superlative form of the adjective 'big'?", text: "Superlative of 'big':", correct: "biggest", options: ["bigger", "biggest", "more big", "the big"] },
+                    { type: "grammar", prompt: "Choose the correct word: 'The sun is shining ___ today.'", text: "The sun is shining ___.", correct: "brightly", options: ["bright", "brightly", "more bright", "brightness"] },
+                ]
+            },
+            // Units 4-21 (Extended original content)
+            {
+                id: 4,
+                title: "Unit 4: Countable and Uncountable Nouns",
+                minScore: 750,
+                questions: [
+                    { type: "grammar", prompt: "Choose the correct quantifier for countable nouns: 'I have ___ friends in New York.'", text: "I have ___ friends.", correct: "many", options: ["much", "a little", "many", "none"] },
+                    { type: "grammar", prompt: "Choose the correct quantifier for uncountable nouns: 'She needs ___ sugar for the recipe.'", text: "She needs ___ sugar.", correct: "much", options: ["many", "few", "much", "several"] },
+                    { type: "vocabulary", prompt: "Which of these words is a countable noun?", text: "Countable Noun:", correct: "chair", options: ["information", "money", "advice", "chair"] },
+                    { type: "vocabulary", prompt: "Which of these words is an uncountable noun?", text: "Uncountable Noun:", correct: "furniture", options: ["table", "lamp", "desk", "furniture"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'We have ___ time left before the movie starts.'", text: "We have ___ time.", correct: "a little", options: ["many", "a few", "a lot of", "a little"] },
+                ]
+            },
+            {
+                id: 5,
+                title: "Unit 5: Irregular Plural Nouns",
+                minScore: 1000,
+                questions: [
+                    { type: "grammar", prompt: "What is the plural form of the noun 'mouse'?", text: "Plural of 'mouse':", correct: "mice", options: ["mouses", "mice", "mouse's", "mousen"] },
+                    { type: "grammar", prompt: "What is the plural form of the noun 'man'?", text: "Plural of 'man':", correct: "men", options: ["man's", "mans", "mens", "men"] },
+                    { type: "grammar", prompt: "What is the plural form of the noun 'tooth'?", text: "Plural of 'tooth':", correct: "teeth", options: ["tooths", "teethes", "teeth", "tooth's"] },
+                    { type: "vocabulary", prompt: "What is the plural form of the noun 'sheep'?", text: "Plural of 'sheep':", correct: "sheep", options: ["sheeps", "sheep", "sheepes", "sheep's"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'I saw many ___ crossing the road.'", text: "I saw many ___.", correct: "deer", options: ["deers", "deeres", "deer", "deerie"] },
+                ]
+            },
+            {
+                id: 6,
+                title: "Unit 6: Possessive Nouns and Pronouns",
+                minScore: 1250,
+                questions: [
+                    { type: "grammar", prompt: "Choose the correct possessive form: 'The coat belonging to the boy.'", text: "The ___ coat.", correct: "boy's", options: ["boys", "boy's", "boys'", "boy"] },
+                    { type: "grammar", prompt: "Choose the correct possessive pronoun: 'That book belongs to me.'", text: "That book is ___.", correct: "mine", options: ["my", "mine", "me", "myself"] },
+                    { type: "grammar", prompt: "Choose the correct possessive adjective: 'This is ___ house.' (for 'we')", text: "This is ___ house.", correct: "our", options: ["ours", "our", "us", "we"] },
+                    { type: "grammar", prompt: "The backpack belonging to the three students.", text: "The ___ backpack.", correct: "students'", options: ["student's", "students'", "students", "student"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The decision was entirely ___.' (for 'they')", text: "The decision was entirely ___.", correct: "theirs", options: ["their", "theirs", "they's", "them"] },
+                ]
+            },
+            {
+                id: 7,
+                title: "Unit 7: Present Continuous Tense",
+                minScore: 1500,
+                questions: [
+                    { type: "grammar", prompt: "Complete the sentence: 'She ___ a movie right now.'", text: "She ___ a movie.", correct: "is watching", options: ["watch", "watches", "is watching", "watched"] },
+                    { type: "grammar", prompt: "Choose the correct form: 'I ___ my homework at the moment.'", text: "I ___ my homework.", correct: "am doing", options: ["do", "am doing", "done", "did"] },
+                    { type: "grammar", prompt: "Form a negative sentence: 'We are studying English.'", text: "Negative form:", correct: "We are not studying English.", options: ["We not study English.", "We don't studying English.", "We are not studying English.", "We were not studying English."] },
+                    { type: "grammar", prompt: "Which word indicates the Present Continuous tense?", text: "Indicator word:", correct: "currently", options: ["yesterday", "often", "currently", "last week"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The children ___ playing quietly outside.'", text: "The children ___ playing.", correct: "are", options: ["is", "am", "are", "do"] },
+                ]
+            },
+            {
+                id: 8,
+                title: "Unit 8: Simple Past Tense (Regular Verbs)",
+                minScore: 1750,
+                questions: [
+                    { type: "grammar", prompt: "Choose the simple past tense form of the verb 'walk'.", text: "Past tense of 'walk':", correct: "walked", options: ["walken", "walked", "walk", "walking"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'He ___ to music last night.'", text: "He ___ to music.", correct: "listened", options: ["listen", "listens", "listening", "listened"] },
+                    { type: "grammar", prompt: "Form a question: 'They watched a movie yesterday.'", text: "Question form:", correct: "Did they watch a movie?", options: ["Did they watched a movie?", "Do they watch a movie?", "Did they watch a movie?", "Were they watch a movie?"] },
+                    { type: "vocabulary", prompt: "Which word is a regular verb in its past tense form?", text: "Regular Past Tense:", correct: "played", options: ["ate", "played", "went", "saw"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'I ___ the door before leaving.'", text: "I ___ the door.", correct: "closed", options: ["closing", "close", "closed", "closes"] },
+                ]
+            },
+            {
+                id: 9,
+                title: "Unit 9: Simple Past Tense (Irregular Verbs)",
+                minScore: 2000,
+                questions: [
+                    { type: "grammar", prompt: "Choose the simple past tense form of the verb 'go'.", text: "Past tense of 'go':", correct: "went", options: ["goed", "gone", "went", "going"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'She ___ a beautiful dress yesterday.'", text: "She ___ a beautiful dress.", correct: "bought", options: ["buyed", "bought", "buy", "buys"] },
+                    { type: "grammar", prompt: "Choose the correct past tense for 'eat'.", text: "Past tense of 'eat':", correct: "ate", options: ["eated", "ate", "eating", "eat"] },
+                    { type: "vocabulary", prompt: "Which word is an irregular verb?", text: "Irregular Verb:", correct: "write", options: ["talk", "work", "play", "write"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'We ___ to the park last weekend.'", text: "We ___ to the park.", correct: "drove", options: ["drived", "drove", "driving", "driven"] },
+                ]
+            },
+            {
+                id: 10,
+                title: "Unit 10: Past Continuous Tense",
+                minScore: 2250,
+                questions: [
+                    { type: "grammar", prompt: "Complete the sentence: 'I ___ when the phone rang.'", text: "I ___ when the phone rang.", correct: "was sleeping", options: ["am sleeping", "slept", "was sleeping", "sleep"] },
+                    { type: "grammar", prompt: "Choose the correct form: 'They ___ dinner at 7 PM yesterday.'", text: "They ___ dinner.", correct: "were having", options: ["had", "are having", "were having", "have"] },
+                    { type: "grammar", prompt: "Form a negative sentence: 'He was working all day.'", text: "Negative form:", correct: "He was not working all day.", options: ["He didn't working.", "He was not working all day.", "He not working.", "He wasn't work all day."] },
+                    { type: "grammar", prompt: "Fill in the blank: 'What ___ you doing when I saw you?'", text: "What ___ you doing?", correct: "were", options: ["was", "were", "did", "are"] },
+                    { type: "grammar", prompt: "Identify the tense: 'The rain was falling heavily.'", text: "Tense:", correct: "Past Continuous", options: ["Simple Past", "Past Continuous", "Present Continuous", "Past Perfect"] },
+                ]
+            },
+            {
+                id: 11,
+                title: "Unit 11: Present Perfect Simple",
+                minScore: 2500,
+                questions: [
+                    { type: "grammar", prompt: "Choose the correct form: 'She ___ finished her degree.'", text: "She ___ finished.", correct: "has", options: ["have", "has", "is", "had"] },
+                    { type: "grammar", prompt: "What is the past participle of 'see'?", text: "Past participle of 'see':", correct: "seen", options: ["saw", "seeing", "seen", "sees"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'I ___ never ___ snow.'", text: "I ___ never ___ snow.", correct: "have / seen", options: ["have / saw", "have / seen", "am / seen", "has / saw"] },
+                    { type: "grammar", prompt: "Which word is often used with Present Perfect to mean 'before now'?", text: "Key word:", correct: "ever", options: ["yesterday", "last year", "ever", "at 5 PM"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'They ___ traveled around the world.'", text: "They ___ traveled.", correct: "have", options: ["has", "have", "are", "did"] },
+                ]
+            },
+            {
+                id: 12,
+                title: "Unit 12: Present Perfect Continuous",
+                minScore: 2750,
+                questions: [
+                    { type: "grammar", prompt: "Complete the sentence: 'It ___ all morning.'", text: "It ___ all morning.", correct: "has been raining", options: ["is raining", "has rained", "has been raining", "rained"] },
+                    { type: "grammar", prompt: "Choose the correct form: 'We ___ waiting for two hours.'", text: "We ___ waiting.", correct: "have been", options: ["has been", "are", "have been", "were"] },
+                    { type: "grammar", prompt: "Form a question: 'He has been sleeping for ten hours.'", text: "Question form:", correct: "Has he been sleeping for ten hours?", options: ["Has he been sleeping for ten hours?", "Does he sleep for ten hours?", "Did he sleep for ten hours?", "Is he sleeping for ten hours?"] },
+                    { type: "grammar", prompt: "Which word emphasizes the duration of an action?", text: "Emphasis word:", correct: "for", options: ["since", "yet", "for", "already"] },
+                    { type: "grammar", prompt: "Identify the continuous aspect verb form in the tense.", text: "Continuous part:", correct: "-ing", options: ["to", "base", "past participle", "-ing"] },
+                ]
+            },
+            {
+                id: 13,
+                title: "Unit 13: Future Simple ('Will')",
+                minScore: 3000,
+                questions: [
+                    { type: "grammar", prompt: "Complete the sentence: 'I think it ___ tomorrow.' (prediction)", text: "I think it ___ tomorrow.", correct: "will rain", options: ["is raining", "rains", "will rain", "is going to rain"] },
+                    { type: "grammar", prompt: "Choose the correct form: 'I'm thirsty. I ___ a glass of water.' (spontaneous decision)", text: "I ___ a glass of water.", correct: "will drink", options: ["drink", "am drinking", "will drink", "am going to drink"] },
+                    { type: "grammar", prompt: "What is the negative contraction of 'will not'?", text: "Negative contraction:", correct: "won't", options: ["willn't", "wont", "won't", "will not's"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'I promise, I ___ you tomorrow.'", text: "I promise, I ___ you.", correct: "will call", options: ["call", "am calling", "will call", "called"] },
+                    { type: "grammar", prompt: "Which phrase is used with 'will' for sudden decisions?", text: "Decision type:", correct: "I'll take it.", options: ["I took it.", "I'm taking it.", "I'll take it.", "I take it."] },
+                ]
+            },
+            {
+                id: 14,
+                title: "Unit 14: Future ('Going To')",
+                minScore: 3250,
+                questions: [
+                    { type: "grammar", prompt: "Complete the sentence: 'We ___ move to London next year.' (plan)", text: "We ___ move to London.", correct: "are going to", options: ["will", "are going to", "move", "moved"] },
+                    { type: "grammar", prompt: "Choose the correct form: 'Look at those clouds! It ___ snow.' (evidence)", text: "It ___ snow.", correct: "is going to", options: ["will", "is going to", "snows", "is snow"] },
+                    { type: "grammar", prompt: "Form a negative sentence: 'She is going to study medicine.'", text: "Negative form:", correct: "She is not going to study medicine.", options: ["She won't going to study.", "She is not going to study medicine.", "She isn't study medicine.", "She doesn't going to study."] },
+                    { type: "grammar", prompt: "Fill in the blank: 'Are you ___ visit your parents this weekend?'", text: "Are you ___ visit?", correct: "going to", options: ["will to", "going to", "go to", "go"] },
+                    { type: "grammar", prompt: "What part of speech follows 'to' in 'going to' future?", text: "Word type:", correct: "base verb", options: ["past tense", "past participle", "base verb", "gerund"] },
+                ]
+            },
+            {
+                id: 15,
+                title: "Unit 15: Time Expressions (For, Since, Ago)",
+                minScore: 3500,
+                questions: [
+                    { type: "grammar", prompt: "Choose the correct preposition: 'I have lived here ___ 2010.' (starting point)", text: "I have lived here ___.", correct: "since", options: ["for", "ago", "since", "in"] },
+                    { type: "grammar", prompt: "Choose the correct preposition: 'He studied for ___ three hours.' (duration)", text: "He studied for ___.", correct: "for", options: ["since", "ago", "for", "on"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'The train left ten minutes ___.'", text: "The train left ten minutes ___.", correct: "ago", options: ["since", "ago", "for", "now"] },
+                    { type: "grammar", prompt: "Which phrase correctly uses 'since'?", text: "Correct usage:", correct: "since Monday", options: ["since two days", "since a while", "since Monday", "since ages"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'We have been friends ___ a long time.'", text: "We have been friends ___.", correct: "for", options: ["since", "ago", "for", "yet"] },
+                ]
+            },
+            {
+                id: 16,
+                title: "Unit 16: Modal Verbs: Ability (Can/Could)",
+                minScore: 3750,
+                questions: [
+                    { type: "grammar", prompt: "Choose the modal verb expressing present ability: 'I ___ swim very well.'", text: "I ___ swim.", correct: "can", options: ["must", "can", "should", "will"] },
+                    { type: "grammar", prompt: "Choose the modal verb expressing past ability: 'When I was young, I ___ run fast.'", text: "I ___ run fast.", correct: "could", options: ["can", "may", "could", "must"] },
+                    { type: "grammar", prompt: "What is the negative of 'can'?", text: "Negative of 'can':", correct: "cannot / can't", options: ["not can", "mustn't", "cannot / can't", "couldn't"] },
+                    { type: "grammar", prompt: "Form a polite question requesting ability: '___ you open the window, please?'", text: "___ you open the window?", correct: "Could", options: ["Must", "Will", "Could", "Can"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'Despite the storm, they ___ find their way home.'", text: "They ___ find their way.", correct: "could", options: ["can", "should", "could", "must"] },
+                ]
+            },
+            {
+                id: 17,
+                title: "Unit 17: Modal Verbs: Permission (May/Might)",
+                minScore: 4000,
+                questions: [
+                    { type: "grammar", prompt: "Choose the modal verb for formal permission: '___ I use your phone?'", text: "___ I use your phone?", correct: "May", options: ["Can", "Must", "May", "Should"] },
+                    { type: "grammar", prompt: "Choose the modal verb expressing slight possibility: 'It ___ rain later, but I doubt it.'", text: "It ___ rain later.", correct: "might", options: ["must", "will", "might", "can"] },
+                    { type: "grammar", prompt: "Which modal verb indicates a higher degree of possibility than 'might'?", text: "Higher possibility:", correct: "may", options: ["might", "could", "may", "should"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'You ___ leave the office when you are finished.' (permission)", text: "You ___ leave the office.", correct: "may", options: ["must", "can", "should", "may"] },
+                    { type: "grammar", prompt: "Identify the modal verb expressing probability: 'The package ___ arrive tomorrow.'", text: "Modal of probability:", correct: "may", options: ["must", "can", "may", "will"] },
+                ]
+            },
+            {
+                id: 18,
+                title: "Unit 18: Modal Verbs: Obligation (Must/Should)",
+                minScore: 4250,
+                questions: [
+                    { type: "grammar", prompt: "Choose the modal verb for strong necessity/obligation: 'You ___ stop when the traffic light is red.'", text: "You ___ stop.", correct: "must", options: ["should", "might", "must", "could"] },
+                    { type: "grammar", prompt: "Choose the modal verb for advice or suggestion: 'You ___ eat more vegetables for better health.'", text: "You ___ eat more vegetables.", correct: "should", options: ["must", "can", "will", "should"] },
+                    { type: "grammar", prompt: "What does 'mustn't' express?", text: "Mustn't expresses:", correct: "prohibition", options: ["advice", "ability", "prohibition", "possibility"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'I ___ remember to send that email before noon.'", text: "I ___ remember.", correct: "must", options: ["should", "might", "must", "could"] },
+                    { type: "grammar", prompt: "Identify the modal verb for moral duty: 'We ___ protect the environment.'", text: "Modal for duty:", correct: "should", options: ["can", "will", "must", "should"] },
+                ]
+            },
+            {
+                id: 19,
+                title: "Unit 19: Zero Conditional",
+                minScore: 4500,
+                questions: [
+                    { type: "grammar", prompt: "Complete the Zero Conditional sentence: 'If you heat ice, it ___.' (universal truth)", text: "If you heat ice, it ___.", correct: "melts", options: ["will melt", "melts", "melted", "is melting"] },
+                    { type: "grammar", prompt: "Choose the structure for the Zero Conditional.", text: "Zero Conditional structure:", correct: "If + Present Simple, Present Simple", options: ["If + Present Simple, Future Simple", "If + Past Simple, Would", "If + Present Simple, Present Simple", "If + Past Perfect, Would Have"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'When the sun sets, it ___ dark.'", text: "When the sun sets, it ___ dark.", correct: "gets", options: ["will get", "gets", "got", "is getting"] },
+                    { type: "grammar", prompt: "Form a Zero Conditional statement: 'I get sleepy if I watch TV late.'", text: "The result is:", correct: "I get sleepy", options: ["I will get sleepy", "I would get sleepy", "I get sleepy", "I got sleepy"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'If water freezes, it ___ into ice.'", text: "If water freezes, it ___.", correct: "turns", options: ["will turn", "turns", "turned", "is turning"] },
+                ]
+            },
+            {
+                id: 20,
+                title: "Unit 20: First Conditional",
+                minScore: 4750,
+                questions: [
+                    { type: "grammar", prompt: "Complete the First Conditional sentence: 'If it rains, we ___ inside.'", text: "If it rains, we ___ inside.", correct: "will stay", options: ["stay", "will stay", "stayed", "would stay"] },
+                    { type: "grammar", prompt: "Choose the structure for the First Conditional.", text: "First Conditional structure:", correct: "If + Present Simple, Future Simple", options: ["If + Present Simple, Future Simple", "If + Past Simple, Would", "If + Past Perfect, Would Have", "If + Present Simple, Present Simple"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'If you study hard, you ___ pass the test.'", text: "You ___ pass the test.", correct: "will", options: ["can", "should", "will", "might"] },
+                    { type: "grammar", prompt: "Form a First Conditional statement: 'If I miss the bus, I will be late.'", text: "The condition is:", correct: "If I miss the bus", options: ["I will be late", "I miss the bus", "If I miss the bus", "If I missed the bus"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'If she comes, I ___ happy.'", text: "I ___ happy.", correct: "will be", options: ["am", "will be", "was", "would be"] },
+                ]
+            },
+            {
+                id: 21,
+                title: "Unit 21: Second Conditional",
+                minScore: 5000,
+                questions: [
+                    { type: "grammar", prompt: "Complete the Second Conditional sentence: 'If I won the lottery, I ___ a new car.' (unreal)", text: "I ___ a new car.", correct: "would buy", options: ["will buy", "buy", "would buy", "bought"] },
+                    { type: "grammar", prompt: "Choose the structure for the Second Conditional.", text: "Second Conditional structure:", correct: "If + Past Simple, Would + Base Verb", options: ["If + Past Simple, Would + Base Verb", "If + Present Simple, Will", "If + Past Perfect, Would Have", "If + Past Simple, Will"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'If he lived closer, he ___ visit us more often.'", text: "He ___ visit us.", correct: "would", options: ["will", "can", "would", "must"] },
+                    { type: "grammar", prompt: "Form a Second Conditional question: 'What would you do if you were rich?'", text: "The Past Simple verb is:", correct: "were", options: ["do", "rich", "would", "were"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'If I ___ you, I would take that job.' (advice)", text: "If I ___ you,", correct: "were", options: ["was", "were", "am", "would be"] },
+                ]
+            },
+            // Units 22-100 (New Extended Content)
+            {
+                id: 22,
+                title: "Unit 22: Third Conditional",
+                minScore: 5250,
+                questions: [
+                    { type: "grammar", prompt: "Complete the Third Conditional: 'If I had studied, I ___ the exam.'", text: "I ___ the exam.", correct: "would have passed", options: ["would pass", "would have passed", "passed", "will pass"] },
+                    { type: "grammar", prompt: "Choose the structure for the Third Conditional.", text: "Third Conditional structure:", correct: "If + Past Perfect, Would Have + P.P.", options: ["If + Past Simple, Would Have", "If + Past Perfect, Would Have + P.P.", "If + Past Simple, Would", "If + Past Perfect, Will"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'If you ___ called, I would have answered.'", text: "If you ___ called,", correct: "had", options: ["have", "did", "had", "would have"] },
+                    { type: "grammar", prompt: "Form a negative: 'She would have gone if she had been invited.'", text: "Negative result:", correct: "She wouldn't have gone", options: ["She won't go", "She wouldn't have gone", "She didn't go", "She hadn't gone"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'They ___ been late if they had taken a taxi.'", text: "They ___ late.", correct: "wouldn't have", options: ["won't have", "wouldn't have", "didn't", "hadn't"] },
+                ]
+            },
+            {
+                id: 23,
+                title: "Unit 23: Mixed Conditionals",
+                minScore: 5500,
+                questions: [
+                    { type: "grammar", prompt: "Complete the Mixed Conditional (Past condition, Present result): 'If I had saved money, I ___ rich now.'", text: "I ___ rich now.", correct: "would be", options: ["would have been", "will be", "would be", "am"] },
+                    { type: "grammar", prompt: "Complete the Mixed Conditional (Present condition, Past result): 'If she weren't so shy, she ___ that opportunity.'", text: "She ___ that opportunity.", correct: "would have taken", options: ["will take", "would take", "would have taken", "takes"] },
+                    { type: "grammar", prompt: "Which clause uses the Past Perfect in a Mixed Conditional?", text: "Tense of the Condition:", correct: "Past Perfect", options: ["Present Simple", "Future Simple", "Past Perfect", "Past Continuous"] },
+                    { type: "grammar", prompt: "Identify the result clause: 'If he spoke French, he would have understood the movie.'", text: "Result clause:", correct: "he would have understood the movie", options: ["If he spoke French", "he would have understood the movie", "he spoke French", "the movie"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'If they ___ a map, they wouldn't be lost today.'", text: "If they ___ a map,", correct: "had brought", options: ["brought", "have brought", "had brought", "bring"] },
+                ]
+            },
+            {
+                id: 24,
+                title: "Unit 24: Passive Voice: Present Simple",
+                minScore: 5750,
+                questions: [
+                    { type: "grammar", prompt: "Change to Passive Voice: 'The mechanic fixes the cars.'", text: "Passive form:", correct: "The cars are fixed by the mechanic.", options: ["The cars fixed by the mechanic.", "The cars are fixed by the mechanic.", "The cars is fixed by the mechanic.", "The mechanic is fixed by the cars."] },
+                    { type: "grammar", prompt: "Passive structure for Present Simple:", text: "Structure:", correct: "am/is/are + Past Participle", options: ["was/were + P.P.", "am/is/are + P.P.", "has/have been + P.P.", "will be + P.P."] },
+                    { type: "grammar", prompt: "Complete the passive sentence: 'English ___ by many people.'", text: "English ___ by many people.", correct: "is spoken", options: ["speak", "is spoke", "is spoken", "are spoken"] },
+                    { type: "grammar", prompt: "Identify the agent in 'The cake is baked by my mother.'", text: "The agent is:", correct: "my mother", options: ["The cake", "is baked", "my mother", "by"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'Letters ___ delivered every day.'", text: "Letters ___ delivered.", correct: "are", options: ["is", "was", "are", "were"] },
+                ]
+            },
+            {
+                id: 25,
+                title: "Unit 25: Passive Voice: Past Simple",
+                minScore: 6000,
+                questions: [
+                    { type: "grammar", prompt: "Change to Passive Voice: 'They built the bridge in 1980.'", text: "Passive form:", correct: "The bridge was built in 1980.", options: ["The bridge is built in 1980.", "The bridge was built in 1980.", "The bridge built by them.", "They were built the bridge."] },
+                    { type: "grammar", prompt: "Passive structure for Past Simple:", text: "Structure:", correct: "was/were + Past Participle", options: ["am/is/are + P.P.", "was/were + P.P.", "has/have been + P.P.", "did + P.P."] },
+                    { type: "grammar", prompt: "Complete the passive sentence: 'The window ___ by the storm.'", text: "The window ___ by the storm.", correct: "was broken", options: ["is broken", "were broken", "was broke", "was broken"] },
+                    { type: "grammar", prompt: "Form a negative passive sentence: 'The painting was not stolen.'", text: "Active equivalent:", correct: "Someone did not steal the painting.", options: ["Someone was not steal the painting.", "Someone did not steal the painting.", "The painting did not steal someone.", "Someone not stole the painting."] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The books ___ found in the library yesterday.'", text: "The books ___ found.", correct: "were", options: ["was", "are", "were", "is"] },
+                ]
+            },
+            {
+                id: 26,
+                title: "Unit 26: Passive Voice: Present Continuous",
+                minScore: 6250,
+                questions: [
+                    { type: "grammar", prompt: "Change to Passive Voice: 'The students are cleaning the classroom.'", text: "Passive form:", correct: "The classroom is being cleaned by the students.", options: ["The classroom is cleaned.", "The classroom is being cleaned by the students.", "The classroom was cleaned.", "The students are being cleaned."] },
+                    { type: "grammar", prompt: "Passive structure for Present Continuous:", text: "Structure:", correct: "am/is/are + being + Past Participle", options: ["am/is/are + P.P.", "was/were + being + P.P.", "am/is/are + being + P.P.", "has/have been + P.P."] },
+                    { type: "grammar", prompt: "Complete the passive sentence: 'A new highway ___ in the area.'", text: "A new highway ___ in the area.", correct: "is being built", options: ["is built", "is being built", "was built", "has been built"] },
+                    { type: "grammar", prompt: "Identify the continuous part of the passive structure.", text: "Continuous part:", correct: "being", options: ["am", "is", "are", "being"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The documents ___ prepared for the meeting right now.'", text: "The documents ___ prepared.", correct: "are being", options: ["is being", "are being", "were being", "have been"] },
+                ]
+            },
+            {
+                id: 27,
+                title: "Unit 27: Passive Voice: Modals",
+                minScore: 6500,
+                questions: [
+                    { type: "grammar", prompt: "Change to Passive Voice: 'You must submit the report by Friday.'", text: "Passive form:", correct: "The report must be submitted by Friday.", options: ["The report is submitted.", "The report must be submitted by Friday.", "The report must submitted.", "You must be submitted the report."] },
+                    { type: "grammar", prompt: "Passive structure for Modal Verbs:", text: "Structure:", correct: "Modal + be + Past Participle", options: ["Modal + P.P.", "Modal + be + P.P.", "Modal + being + P.P.", "Modal + been + P.P."] },
+                    { type: "grammar", prompt: "Complete the passive sentence: 'The tickets ___ online.' (ability)", text: "The tickets ___ online.", correct: "can be bought", options: ["can buy", "can be buying", "can be bought", "must be bought"] },
+                    { type: "grammar", prompt: "Form a negative passive sentence: 'The package might not be delivered today.'", text: "Active equivalent:", correct: "They might not deliver the package today.", options: ["They might not be deliver the package.", "They might not deliver the package today.", "The package might not deliver them.", "They don't deliver the package."] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The new rules ___ followed by everyone.' (obligation)", text: "The new rules ___ followed.", correct: "should be", options: ["will be", "should be", "can be", "might be"] },
+                ]
+            },
+            {
+                id: 28,
+                title: "Unit 28: Relative Clauses: Defining",
+                minScore: 6750,
+                questions: [
+                    { type: "grammar", prompt: "Combine the sentences using 'who': 'The woman is a doctor. She lives next door.'", text: "Combined sentence:", correct: "The woman who lives next door is a doctor.", options: ["The woman, who lives next door, is a doctor.", "The woman who lives next door is a doctor.", "Who lives next door, the woman is a doctor.", "The woman is a doctor, who lives next door."] },
+                    { type: "grammar", prompt: "Which relative pronoun is used for things and animals?", text: "Pronoun for things:", correct: "which / that", options: ["who", "whose", "which / that", "where"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'This is the book ___ I was telling you about.'", text: "This is the book ___.", correct: "that / which", options: ["who", "whose", "that / which", "where"] },
+                    { type: "grammar", prompt: "When can you omit the relative pronoun in a defining clause?", text: "Omission possible when it is:", correct: "the object of the verb", options: ["the subject of the verb", "the object of the verb", "after a comma", "used with 'whose'"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The store ___ sells fresh bread is closed.'", text: "The store ___ sells fresh bread.", correct: "that", options: ["where", "who", "that", "whom"] },
+                ]
+            },
+            {
+                id: 29,
+                title: "Unit 29: Relative Clauses: Non-Defining",
+                minScore: 7000,
+                questions: [
+                    { type: "grammar", prompt: "Identify the correct punctuation for a non-defining clause:", text: "Punctuation:", correct: "Commas around the clause", options: ["No punctuation", "Commas around the clause", "Semicolons around the clause", "Dash before the clause"] },
+                    { type: "grammar", prompt: "Which relative pronoun CANNOT be used in a non-defining clause?", text: "Forbidden pronoun:", correct: "that", options: ["who", "which", "whose", "that"] },
+                    { type: "grammar", prompt: "Combine: 'My sister is a musician. She lives in Paris.'", text: "Combined sentence:", correct: "My sister, who lives in Paris, is a musician.", options: ["My sister who lives in Paris is a musician.", "My sister, who lives in Paris, is a musician.", "My sister lives in Paris, who is a musician.", "My sister that lives in Paris is a musician."] },
+                    { type: "grammar", prompt: "Non-defining clauses provide ___ information.", text: "Information type:", correct: "extra (optional)", options: ["essential (necessary)", "extra (optional)", "contradictory", "historical"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The company CEO, ___ founded the firm last year, is retiring.'", text: "The company CEO, ___ founded the firm,", correct: "who", options: ["that", "which", "who", "whom"] },
+                ]
+            },
+            {
+                id: 30,
+                title: "Unit 30: Reported Speech: Statements",
+                minScore: 7250,
+                questions: [
+                    { type: "grammar", prompt: "Report the sentence: He said, 'I am tired.'", text: "Reported speech:", correct: "He said he was tired.", options: ["He said he is tired.", "He said he was tired.", "He said I was tired.", "He said that he tired."] },
+                    { type: "grammar", prompt: "What happens to the tense when reporting a statement (backshift)?", text: "Tense change:", correct: "Simple Present moves to Simple Past", options: ["Simple Present stays Simple Present", "Simple Present moves to Simple Past", "Simple Present moves to Future", "Simple Present moves to Present Perfect"] },
+                    { type: "grammar", prompt: "Report the sentence: She said, 'I went to the store yesterday.'", text: "Reported speech:", correct: "She said she had gone to the store the day before.", options: ["She said she went to the store yesterday.", "She said she had gone to the store the day before.", "She said she has gone to the store.", "She said I had gone to the store."] },
+                    { type: "grammar", prompt: "Change the time expression: 'tomorrow'", text: "Reported equivalent:", correct: "the next day", options: ["tomorrow", "the next day", "yesterday", "next day"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'He told me ___ he loved the new job.'", text: "He told me ___.", correct: "that", options: ["what", "if", "that", "where"] },
+                ]
+            },
+            {
+                id: 31,
+                title: "Unit 31: Reported Speech: Questions",
+                minScore: 7500,
+                questions: [
+                    { type: "grammar", prompt: "Report the question: He asked, 'Are you happy?'", text: "Reported speech:", correct: "He asked if I was happy.", options: ["He asked if I was happy.", "He asked am I happy.", "He asked I was happy.", "He asked that if I was happy."] },
+                    { type: "grammar", prompt: "Report the question: She asked, 'Where is the station?'", text: "Reported speech:", correct: "She asked where the station was.", options: ["She asked where was the station.", "She asked where the station was.", "She asked where is the station.", "She asked that where the station was."] },
+                    { type: "grammar", prompt: "What word is used to report a Yes/No question?", text: "Connector word:", correct: "if / whether", options: ["that", "when", "if / whether", "how"] },
+                    { type: "grammar", prompt: "What word order is used in reported questions?", text: "Word order:", correct: "Subject + Verb (Statement order)", options: ["Verb + Subject (Question order)", "Subject + Verb (Statement order)", "Auxiliary + Subject + Verb", "Inverted order"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'I wondered ___ he would come to the party.'", text: "I wondered ___ he would come.", correct: "if", options: ["that", "what", "if", "how"] },
+                ]
+            },
+            {
+                id: 32,
+                title: "Unit 32: Gerunds as Subjects/Objects",
+                minScore: 7750,
+                questions: [
+                    { type: "grammar", prompt: "Identify the gerund used as a subject: 'Swimming is a great exercise.'", text: "Gerund subject:", correct: "Swimming", options: ["is", "great", "exercise", "Swimming"] },
+                    { type: "grammar", prompt: "Complete the sentence with a gerund: 'I enjoy ___ books.'", text: "I enjoy ___ books.", correct: "reading", options: ["read", "to read", "reading", "reads"] },
+                    { type: "grammar", prompt: "A gerund is a verb form ending in ___ that functions as a noun.", text: "Ending:", correct: "-ing", options: ["to", "ed", "s", "-ing"] },
+                    { type: "grammar", prompt: "Which verb is typically followed by a gerund?", text: "Verb followed by gerund:", correct: "finish", options: ["decide", "want", "agree", "finish"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'We stopped ___ when the phone rang.' (the action of doing it)", text: "We stopped ___.", correct: "talking", options: ["to talk", "talk", "talking", "talked"] },
+                ]
+            },
+            {
+                id: 33,
+                title: "Unit 33: Infinitives after Verbs",
+                minScore: 8000,
+                questions: [
+                    { type: "grammar", prompt: "Identify the infinitive: 'He decided to leave early.'", text: "The infinitive is:", correct: "to leave", options: ["He", "decided", "to leave", "early"] },
+                    { type: "grammar", prompt: "Complete the sentence with an infinitive: 'She hopes ___ the meeting.'", text: "She hopes ___ the meeting.", correct: "to attend", options: ["attending", "attend", "to attend", "attended"] },
+                    { type: "grammar", prompt: "Which verb is typically followed by an infinitive?", text: "Verb followed by infinitive:", correct: "plan", options: ["enjoy", "mind", "plan", "finish"] },
+                    { type: "grammar", prompt: "Form a correct sentence: (refuse / to help)", text: "Correct sentence:", correct: "They refused to help.", options: ["They refused helping.", "They refused to help.", "They refusing to help.", "They refuse help."] },
+                    { type: "grammar", prompt: "Fill in the blank: 'I promised ___ my best.'", text: "I promised ___ my best.", correct: "to do", options: ["doing", "do", "to do", "done"] },
+                ]
+            },
+            {
+                id: 34,
+                title: "Unit 34: Infinitives of Purpose",
+                minScore: 8250,
+                questions: [
+                    { type: "grammar", prompt: "Complete with an infinitive of purpose: 'He bought flowers ___ his wife.'", text: "He bought flowers ___ his wife.", correct: "to surprise", options: ["surprising", "to surprise", "surprised", "surprise"] },
+                    { type: "grammar", prompt: "The phrase 'in order to' indicates:", text: "Purpose is indicated by:", correct: "purpose", options: ["reason", "time", "manner", "purpose"] },
+                    { type: "grammar", prompt: "Form a sentence using purpose: (went to the library / study)", text: "Sentence:", correct: "I went to the library to study.", options: ["I went to the library study.", "I went to the library to study.", "I went to the library for study.", "I went to the library studying."] },
+                    { type: "grammar", prompt: "Choose the correct phrase: 'She wore glasses ___ see better.'", text: "She wore glasses ___.", correct: "to", options: ["for", "that", "to", "because"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'We saved money ___ a new house.'", text: "We saved money ___ a new house.", correct: "to buy", options: ["buying", "buy", "to buy", "for buy"] },
+                ]
+            },
+            {
+                id: 35,
+                title: "Unit 35: Phrasal Verbs: Take",
+                minScore: 8500,
+                questions: [
+                    { type: "vocabulary", prompt: "What does 'take off' mean when referring to an airplane?", text: "'Take off' means:", correct: "leave the ground", options: ["land", "fly slowly", "leave the ground", "refuel"] },
+                    { type: "vocabulary", prompt: "What does 'take after' mean?", text: "'Take after' means:", correct: "resemble a family member", options: ["look for", "follow", "resemble a family member", "remove"] },
+                    { type: "vocabulary", prompt: "Complete the sentence: 'Please ___ your shoes before entering.'", text: "Please ___ your shoes.", correct: "take off", options: ["take up", "take on", "take off", "take over"] },
+                    { type: "vocabulary", prompt: "What does 'take up' mean in 'He took up jogging'?", text: "'Take up' means:", correct: "start a hobby", options: ["finish a task", "start a hobby", "clean up", "put away"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'The new manager will ___ the company's operations.'", text: "The new manager will ___ the operations.", correct: "take over", options: ["take off", "take after", "take over", "take in"] },
+                ]
+            },
+            {
+                id: 36,
+                title: "Unit 36: Phrasal Verbs: Put",
+                minScore: 8750,
+                questions: [
+                    { type: "vocabulary", prompt: "What does 'put off' mean?", text: "'Put off' means:", correct: "postpone", options: ["postpone", "extinguish", "tolerate", "wear clothes"] },
+                    { type: "vocabulary", prompt: "What does 'put out' mean when referring to a fire?", text: "'Put out' means:", correct: "extinguish", options: ["start", "extinguish", "ignore", "watch"] },
+                    { type: "vocabulary", prompt: "Complete the sentence: 'I can't ___ his constant complaining anymore.'", text: "I can't ___ his complaining.", correct: "put up with", options: ["put off", "put in", "put up with", "put aside"] },
+                    { type: "vocabulary", prompt: "What does 'put down' mean in 'He put the book down'?", text: "'Put down' means:", correct: "place on a surface", options: ["criticize", "place on a surface", "write a note", "insult"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'We had to ___ the meeting until next week.'", text: "We had to ___ the meeting.", correct: "put off", options: ["put in", "put off", "put on", "put up"] },
+                ]
+            },
+            {
+                id: 37,
+                title: "Unit 37: Phrasal Verbs: Look",
+                minScore: 9000,
+                questions: [
+                    { type: "vocabulary", prompt: "What does 'look after' mean?", text: "'Look after' means:", correct: "take care of", options: ["search for", "take care of", "appear to be", "admire"] },
+                    { type: "vocabulary", prompt: "What does 'look up' mean in 'Look up the word in a dictionary'?", text: "'Look up' means:", correct: "search for information", options: ["search for information", "look at the ceiling", "respect", "visit someone"] },
+                    { type: "vocabulary", prompt: "Complete the sentence: 'We are ___ a new apartment.'", text: "We are ___ a new apartment.", correct: "looking for", options: ["looking up", "looking after", "looking for", "looking into"] },
+                    { type: "vocabulary", prompt: "What does 'look forward to' express?", text: "Expression of:", correct: "anticipation", options: ["anger", "disappointment", "confusion", "anticipation"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'The police are ___ the cause of the accident.'", text: "The police are ___ the cause.", correct: "looking into", options: ["looking up", "looking for", "looking into", "looking out"] },
+                ]
+            },
+            {
+                id: 38,
+                title: "Unit 38: Phrasal Verbs: Get",
+                minScore: 9250,
+                questions: [
+                    { type: "vocabulary", prompt: "What does 'get along with' mean?", text: "'Get along with' means:", correct: "have a good relationship", options: ["be late", "have a good relationship", "catch up", "understand"] },
+                    { type: "vocabulary", prompt: "What does 'get over' mean?", text: "'Get over' means:", correct: "recover from", options: ["cross a road", "recover from", "continue", "be finished"] },
+                    { type: "vocabulary", prompt: "Complete the sentence: 'It took him a month to ___ the flu.'", text: "It took him a month to ___ the flu.", correct: "get over", options: ["get by", "get along", "get over", "get up"] },
+                    { type: "vocabulary", prompt: "What does 'get by' mean in 'I can get by with very little money'?", text: "'Get by' means:", correct: "manage to survive", options: ["earn a lot", "manage to survive", "arrive home", "pass an exam"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'I can't believe how easily he ___ with cheating.'", text: "He ___ with cheating.", correct: "got away", options: ["got over", "got by", "got away", "got up"] },
+                ]
+            },
+            {
+                id: 39,
+                title: "Unit 39: Common Idioms: Body Parts",
+                minScore: 9500,
+                questions: [
+                    { type: "vocabulary", prompt: "What does 'get cold feet' mean?", text: "'Get cold feet' means:", correct: "become nervous or afraid", options: ["feel cold", "become nervous or afraid", "walk barefoot", "have a fever"] },
+                    { type: "vocabulary", prompt: "What does 'pulling someone's leg' mean?", text: "'Pulling someone's leg' means:", correct: "teasing or joking with them", options: ["tripping them", "teasing or joking with them", "helping them up", "running fast"] },
+                    { type: "vocabulary", prompt: "Complete the sentence: 'After working all week, I need to let my ___ down.'", text: "I need to let my ___ down.", correct: "hair", options: ["hair", "feet", "head", "hands"] },
+                    { type: "vocabulary", prompt: "What does 'break a leg' mean?", text: "'Break a leg' means:", correct: "good luck", options: ["injury", "good luck", "a clumsy person", "a broken limb"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'She is such a generous person; she has a heart of ___.'", text: "She has a heart of ___.", correct: "gold", options: ["stone", "gold", "iron", "steel"] },
+                ]
+            },
+            {
+                id: 40,
+                title: "Unit 40: Common Idioms: Colors",
+                minScore: 9750,
+                questions: [
+                    { type: "vocabulary", prompt: "What does 'once in a blue moon' mean?", text: "'Once in a blue moon' means:", correct: "very rarely", options: ["every month", "very rarely", "every day", "in the dark"] },
+                    { type: "vocabulary", prompt: "What does 'out of the blue' mean?", text: "'Out of the blue' means:", correct: "unexpectedly", options: ["unexpectedly", "clearly", "sadly", "in the air"] },
+                    { type: "vocabulary", prompt: "Complete the sentence: 'He was caught ___ after lying to his boss.'", text: "He was caught ___.", correct: "red-handed", options: ["blue-eyed", "red-handed", "white-collared", "green with envy"] },
+                    { type: "vocabulary", prompt: "What does 'green with envy' mean?", text: "'Green with envy' means:", correct: "jealous", options: ["jealous", "sick", "wealthy", "healthy"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'The new employee is very inexperienced; she's still a bit ___.'", text: "She's still a bit ___.", correct: "green", options: ["blue", "red", "green", "black"] },
+                ]
+            },
+            {
+                id: 41,
+                title: "Unit 41: Common Idioms: Time",
+                minScore: 10000,
+                questions: [
+                    { type: "vocabulary", prompt: "What does 'in the nick of time' mean?", text: "'In the nick of time' means:", correct: "just in time", options: ["too late", "in the middle of the night", "just in time", "early"] },
+                    { type: "vocabulary", prompt: "What does 'kill time' mean?", text: "'Kill time' means:", correct: "pass time while waiting", options: ["work hard", "pass time while waiting", "end a meeting", "waste money"] },
+                    { type: "vocabulary", prompt: "Complete the sentence: 'Don't worry, we have ___ to spare.'", text: "We have ___ to spare.", correct: "time", options: ["money", "time", "hours", "energy"] },
+                    { type: "vocabulary", prompt: "What does 'better late than never' mean?", text: "Meaning:", correct: "It is better to do something late than not at all.", options: ["Punctuality is essential.", "It is better to do something late than not at all.", "Being late is acceptable.", "Never be late."] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'I'll finish this report in no ___.'", text: "I'll finish this report in no ___.", correct: "time", options: ["minute", "time", "hurry", "rush"] },
+                ]
+            },
+            {
+                id: 42,
+                title: "Unit 42: Discourse Markers",
+                minScore: 10250,
+                questions: [
+                    { type: "grammar", prompt: "Which word is used to introduce a contrasting idea?", text: "Contrast marker:", correct: "However", options: ["Therefore", "Moreover", "However", "In addition"] },
+                    { type: "grammar", prompt: "Which phrase is used to introduce the conclusion of an argument?", text: "Conclusion marker:", correct: "In summary", options: ["First of all", "In summary", "For example", "In the beginning"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'The experiment failed. ___, the data was still useful.'", text: "The experiment failed. ___, the data...", correct: "Nevertheless", options: ["Therefore", "Furthermore", "Nevertheless", "Likewise"] },
+                    { type: "grammar", prompt: "Which marker indicates an additional point?", text: "Addition marker:", correct: "Furthermore", options: ["However", "Despite", "Because", "Furthermore"] },
+                    { type: "grammar", prompt: "Fill in the blank: '___ to the lack of funding, the project was cancelled.'", text: "___ to the lack of funding,", correct: "Due", options: ["However", "Therefore", "Due", "In conclusion"] },
+                ]
+            },
+            {
+                id: 43,
+                title: "Unit 43: Quantifiers: Every/Each",
+                minScore: 10500,
+                questions: [
+                    { type: "grammar", prompt: "Which quantifier refers to a group as a whole (all members)?", text: "Group as a whole:", correct: "Every", options: ["Each", "Both", "Every", "Neither"] },
+                    { type: "grammar", prompt: "Which quantifier focuses on individual members within a group?", text: "Individual focus:", correct: "Each", options: ["Every", "All", "Each", "Some"] },
+                    { type: "grammar", prompt: "Complete the sentence: '___ student has a locker.' (individual focus)", text: "___ student has a locker.", correct: "Each", options: ["Every", "All", "Each", "None"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'She visits her grandmother ___ weekend.' (regular frequency)", text: "She visits her grandmother ___ weekend.", correct: "every", options: ["each", "every", "all", "both"] },
+                    { type: "grammar", prompt: "Fill in the blank: '___ of the candidates was interviewed separately.'", text: "___ of the candidates was interviewed.", correct: "Each", options: ["Every", "Each", "All", "None"] },
+                ]
+            },
+            {
+                id: 44,
+                title: "Unit 44: Quantifiers: No/None",
+                minScore: 10750,
+                questions: [
+                    { type: "grammar", prompt: "Which quantifier is used with a noun to make a negative statement?", text: "Used with a noun:", correct: "No", options: ["None", "Not", "No", "Either"] },
+                    { type: "grammar", prompt: "Which word can stand alone as a pronoun to mean 'not any'?", text: "Stands alone:", correct: "None", options: ["No", "Not", "None", "Few"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'There are ___ apples left in the basket.'", text: "There are ___ apples left.", correct: "no", options: ["none", "not", "no", "few"] },
+                    { type: "grammar", prompt: "Form a negative response: 'How many people came? ___.'", text: "Response:", correct: "None.", options: ["No.", "Not.", "None.", "Few."] },
+                    { type: "grammar", prompt: "Fill in the blank: '___ of the information was correct.'", text: "___ of the information was correct.", correct: "None", options: ["No", "Not", "None", "Few"] },
+                ]
+            },
+            {
+                id: 45,
+                title: "Unit 45: Quantifiers: Both/Either/Neither",
+                minScore: 11000,
+                questions: [
+                    { type: "grammar", prompt: "Which word means 'the two' or 'one and the other'?", text: "Meaning 'the two':", correct: "Both", options: ["Either", "Neither", "Both", "Any"] },
+                    { type: "grammar", prompt: "Which word means 'one or the other' (of two)?", text: "Meaning 'one or the other':", correct: "Either", options: ["Both", "Neither", "Either", "All"] },
+                    { type: "grammar", prompt: "Complete the sentence: '___ of the shirts fit me.' (two shirts, neither fits)", text: "___ of the shirts fit me.", correct: "Neither", options: ["Both", "Either", "Neither", "All"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'I like ___ coffee and tea.'", text: "I like ___ coffee and tea.", correct: "both", options: ["either", "neither", "both", "all"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'You can take ___ bus; they both go downtown.'", text: "You can take ___ bus.", correct: "either", options: ["both", "neither", "either", "any"] },
+                ]
+            },
+            {
+                id: 46,
+                title: "Unit 46: Adverbs of Frequency",
+                minScore: 11250,
+                questions: [
+                    { type: "grammar", prompt: "Which adverb means 0% frequency?", text: "0% frequency:", correct: "Never", options: ["Always", "Sometimes", "Often", "Never"] },
+                    { type: "grammar", prompt: "Where is the typical position for adverbs of frequency in a sentence with 'to be'?", text: "Position with 'to be':", correct: "After 'to be' verb", options: ["Before the main verb", "After 'to be' verb", "At the end of the sentence", "At the beginning of the sentence"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'He ___ late for work.'", text: "He ___ late for work.", correct: "is never", options: ["never is", "is never", "never late is", "always not"] },
+                    { type: "grammar", prompt: "What word is the opposite of 'rarely'?", text: "Opposite of 'rarely':", correct: "Often / frequently", options: ["Always", "Never", "Often / frequently", "Hardly"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'We ___ go to the beach in the summer.'", text: "We ___ go to the beach.", correct: "often", options: ["never", "hardly", "often", "rarely"] },
+                ]
+            },
+            {
+                id: 47,
+                title: "Unit 47: Adverbs of Degree",
+                minScore: 11500,
+                questions: [
+                    { type: "grammar", prompt: "Which adverb means 'to a great extent'?", text: "Great extent:", correct: "Extremely", options: ["Slightly", "Almost", "Extremely", "Hardly"] },
+                    { type: "grammar", prompt: "What do adverbs of degree modify?", text: "They modify:", correct: "Adjectives or other adverbs", options: ["Nouns", "Pronouns", "Adjectives or other adverbs", "Prepositions"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'The test was ___ difficult.'", text: "The test was ___ difficult.", correct: "extremely", options: ["very", "extremely", "slightly", "a little"] },
+                    { type: "grammar", prompt: "Which adverb modifies the adjective 'tired' in 'He is utterly tired'?", text: "Adverb:", correct: "utterly", options: ["He", "is", "utterly", "tired"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'She was ___ disappointed with the results.'", text: "She was ___ disappointed.", correct: "bitterly", options: ["fast", "nicely", "bitterly", "often"] },
+                ]
+            },
+            {
+                id: 48,
+                title: "Unit 48: Prepositions of Place",
+                minScore: 11750,
+                questions: [
+                    { type: "grammar", prompt: "Which preposition indicates something is physically above another object, not touching?", text: "Above, not touching:", correct: "Above / Over", options: ["On", "In", "Above / Over", "At"] },
+                    { type: "grammar", prompt: "Which preposition is used for a specific point or address?", text: "Specific point:", correct: "At", options: ["In", "On", "At", "Under"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'The painting is hanging ___ the fireplace.'", text: "The painting is hanging ___ the fireplace.", correct: "above", options: ["on", "in", "at", "above"] },
+                    { type: "grammar", prompt: "Where is the bird in 'The bird is in the cage'?", text: "Location:", correct: "Inside a container", options: ["On a surface", "Near the surface", "Inside a container", "Behind a wall"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The keys are ___ the table.'", text: "The keys are ___ the table.", correct: "on", options: ["in", "at", "on", "next"] },
+                ]
+            },
+            {
+                id: 49,
+                title: "Unit 49: Prepositions of Movement",
+                minScore: 12000,
+                questions: [
+                    { type: "grammar", prompt: "Which preposition indicates movement from outside to inside?", text: "Outside to inside:", correct: "Into", options: ["Out of", "Across", "Through", "Into"] },
+                    { type: "grammar", prompt: "Which preposition indicates movement across a surface (e.g., a road)?", text: "Across a surface:", correct: "Across", options: ["Along", "Into", "Up", "Across"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'She walked ___ the street to get to the shop.'", text: "She walked ___ the street.", correct: "across", options: ["into", "through", "along", "across"] },
+                    { type: "grammar", prompt: "Which preposition indicates movement from a higher point to a lower point?", text: "Higher to lower:", correct: "Down", options: ["Up", "Over", "Down", "Past"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The train traveled ___ the tunnel.'", text: "The train traveled ___ the tunnel.", correct: "through", options: ["over", "across", "into", "through"] },
+                ]
+            },
+            {
+                id: 50,
+                title: "Unit 50: Prepositions of Time",
+                minScore: 12250,
+                questions: [
+                    { type: "grammar", prompt: "Which preposition is used for general times of day (e.g., morning)?", text: "General time:", correct: "In", options: ["At", "On", "In", "For"] },
+                    { type: "grammar", prompt: "Which preposition is used for a specific time or event (e.g., 7 o'clock)?", text: "Specific time:", correct: "At", options: ["In", "On", "At", "Since"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'I have a meeting ___ Monday morning.'", text: "I have a meeting ___ Monday morning.", correct: "on", options: ["at", "in", "on", "by"] },
+                    { type: "grammar", prompt: "Which preposition means 'from that moment until now'?", text: "Meaning 'from that moment until now':", correct: "Since", options: ["For", "In", "Since", "Ago"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The movie starts ___ half past eight.'", text: "The movie starts ___ half past eight.", correct: "at", options: ["in", "on", "at", "during"] },
+                ]
+            },
+            {
+                id: 51,
+                title: "Unit 51: Collocations: Verb + Noun",
+                minScore: 12500,
+                questions: [
+                    { type: "vocabulary", prompt: "Which verb collocates with 'a difference'?", text: "Verb:", correct: "make", options: ["do", "take", "make", "give"] },
+                    { type: "vocabulary", prompt: "Which verb collocates with 'a mistake'?", text: "Verb:", correct: "make", options: ["do", "take", "make", "have"] },
+                    { type: "vocabulary", prompt: "Complete the sentence: 'He had to ___ a speech at the conference.'", text: "He had to ___ a speech.", correct: "give", options: ["make", "say", "do", "give"] },
+                    { type: "vocabulary", prompt: "Which verb collocates with 'a chance'?", text: "Verb:", correct: "take", options: ["do", "make", "take", "hold"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'I need to ___ some research for my paper.'", text: "I need to ___ some research.", correct: "do", options: ["make", "take", "do", "give"] },
+                ]
+            },
+            {
+                id: 52,
+                title: "Unit 52: Collocations: Adjective + Noun",
+                minScore: 12750,
+                questions: [
+                    { type: "vocabulary", prompt: "Which adjective collocates with 'solution' to mean very effective?", text: "Adjective:", correct: "Practical", options: ["Heavy", "Practical", "Bright", "Sharp"] },
+                    { type: "vocabulary", prompt: "Which adjective collocates with 'rain' to mean very heavy rain?", text: "Adjective:", correct: "Heavy", options: ["Strong", "Big", "Heavy", "Deep"] },
+                    { type: "vocabulary", prompt: "Complete the phrase: '___ silence' (complete absence of sound)", text: "Complete the phrase:", correct: "Absolute", options: ["Powerful", "Absolute", "Quick", "Light"] },
+                    { type: "vocabulary", prompt: "Which adjective collocates with 'success'?", text: "Adjective:", correct: "Overwhelming", options: ["Tall", "Green", "Overwhelming", "Round"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'She showed ___ concern for the environment.'", text: "She showed ___ concern.", correct: "deep", options: ["shallow", "long", "deep", "wide"] },
+                ]
+            },
+            {
+                id: 53,
+                title: "Unit 53: Collocations: Adverb + Adjective",
+                minScore: 13000,
+                questions: [
+                    { type: "vocabulary", prompt: "Which adverb collocates with 'tired' to mean extremely tired?", text: "Adverb:", correct: "Utterly / completely", options: ["Slightly", "Utterly / completely", "Quickly", "Rarely"] },
+                    { type: "vocabulary", prompt: "Which adverb collocates with 'necessary' to mean absolutely necessary?", text: "Adverb:", correct: "Absolutely", options: ["Mostly", "Eventually", "Absolutely", "Hardly"] },
+                    { type: "vocabulary", prompt: "Complete the phrase: '___ ridiculous'", text: "Complete the phrase:", correct: "Completely", options: ["Slowly", "Completely", "Fast", "Sadly"] },
+                    { type: "vocabulary", prompt: "Which adverb collocates with 'aware' to mean fully aware?", text: "Adverb:", correct: "Fully", options: ["Quietly", "Gently", "Fully", "Loudly"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'The performance was ___ stunning.'", text: "The performance was ___ stunning.", correct: "absolutely", options: ["very", "absolutely", "sometimes", "hardly"] },
+                ]
+            },
+            {
+                id: 54,
+                title: "Unit 54: Connecting Words: Contrast",
+                minScore: 13250,
+                questions: [
+                    { type: "grammar", prompt: "Which word introduces a contrast between two independent clauses?", text: "Word for contrast:", correct: "However", options: ["Therefore", "Moreover", "However", "In addition"] },
+                    { type: "grammar", prompt: "Complete the sentence: '___ the rain, we still went hiking.'", text: "___ the rain, we still went hiking.", correct: "Despite", options: ["Although", "However", "Despite", "Because"] },
+                    { type: "grammar", prompt: "Which word is followed by a clause (subject + verb)?", text: "Followed by a clause:", correct: "Although", options: ["Despite", "In spite of", "Although", "However"] },
+                    { type: "grammar", prompt: "Form a contrasting statement: 'He is rich, ___ he is unhappy.'", text: "Statement:", correct: "but", options: ["so", "and", "but", "for"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'She wanted to attend; ___, she had another appointment.'", text: "She wanted to attend; ___, she had another appointment.", correct: "nevertheless", options: ["so", "furthermore", "nevertheless", "consequently"] },
+                ]
+            },
+            {
+                id: 55,
+                title: "Unit 55: Connecting Words: Addition",
+                minScore: 13500,
+                questions: [
+                    { type: "grammar", prompt: "Which phrase is used to introduce a second, similar point?", text: "Phrase for addition:", correct: "In addition", options: ["Consequently", "In contrast", "In addition", "Therefore"] },
+                    { type: "grammar", prompt: "Which word is a common coordinating conjunction for adding information?", text: "Coordinating conjunction:", correct: "and", options: ["but", "or", "and", "so"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'He is intelligent; ___, he is very hardworking.'", text: "He is intelligent; ___, he is very hardworking.", correct: "moreover", options: ["however", "consequently", "moreover", "otherwise"] },
+                    { type: "grammar", prompt: "What does 'besides' mean in the context of connecting ideas?", text: "Meaning of 'besides':", correct: "in addition to", options: ["in contrast to", "in spite of", "because of", "in addition to"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'We visited the museum ___ the art gallery.'", text: "We visited the museum ___ the art gallery.", correct: "as well as", options: ["in spite of", "as well as", "therefore", "unless"] },
+                ]
+            },
+            {
+                id: 56,
+                title: "Unit 56: Determiners: Demonstratives",
+                minScore: 13750,
+                questions: [
+                    { type: "grammar", prompt: "Which demonstrative is used for a singular item close to the speaker?", text: "Singular, near:", correct: "This", options: ["These", "Those", "That", "This"] },
+                    { type: "grammar", prompt: "Which demonstrative is used for plural items far from the speaker?", text: "Plural, far:", correct: "Those", options: ["This", "That", "These", "Those"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'I like ___ shoes here, but not ___ shoes over there.'", text: "I like ___ shoes here, but not ___ shoes over there.", correct: "these / those", options: ["this / that", "these / those", "that / this", "those / these"] },
+                    { type: "grammar", prompt: "When a demonstrative is used without a noun (e.g., 'I like that'), it functions as a ___.", text: "Part of speech:", correct: "Pronoun", options: ["Adjective", "Adverb", "Pronoun", "Conjunction"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'Look at ___ tiny spider on your desk.' (near the listener)", text: "Look at ___ tiny spider.", correct: "that", options: ["these", "those", "that", "this"] },
+                ]
+            },
+            {
+                id: 57,
+                title: "Unit 57: Determiners: Possessives (Advanced)",
+                minScore: 14000,
+                questions: [
+                    { type: "grammar", prompt: "Which word is a possessive pronoun?", text: "Possessive Pronoun:", correct: "hers", options: ["her", "hers", "she", "it's"] },
+                    { type: "grammar", prompt: "Which word is a possessive adjective?", text: "Possessive Adjective:", correct: "their", options: ["theirs", "it's", "mine", "their"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'The cat licked ___ paw.'", text: "The cat licked ___ paw.", correct: "its", options: ["it's", "its", "it", "their"] },
+                    { type: "grammar", prompt: "Which word is used to refer to something belonging to 'I' when standing alone?", text: "Word for 'I' alone:", correct: "Mine", options: ["My", "Mine", "Me", "I's"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The responsibility is not only ___ but also theirs.'", text: "The responsibility is not only ___.", correct: "ours", options: ["our", "ours", "we", "us"] },
+                ]
+            },
+            {
+                id: 58,
+                title: "Unit 58: Question Tags",
+                minScore: 14250,
+                questions: [
+                    { type: "grammar", prompt: "Complete the question tag: 'You are going home, ___?'", text: "Question tag:", correct: "aren't you", options: ["don't you", "are you", "aren't you", "do you"] },
+                    { type: "grammar", prompt: "Complete the question tag: 'He hasn't finished, ___?'", text: "Question tag:", correct: "has he", options: ["has he", "is he", "isn't he", "does he"] },
+                    { type: "grammar", prompt: "If the main sentence is positive, the question tag is ___.", text: "Tag type:", correct: "Negative", options: ["Positive", "Negative", "Neutral", "Always 'right'"] },
+                    { type: "grammar", prompt: "Which auxiliary verb is used when the main verb is Past Simple (e.g., 'He went...')?", text: "Auxiliary verb:", correct: "did", options: ["do", "have", "will", "did"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'Let's go, ___?'", text: "Let's go, ___?", correct: "shall we", options: ["will we", "shall we", "do we", "let's not"] },
+                ]
+            },
+            {
+                id: 59,
+                title: "Unit 59: Emphatic Structures (Do/Does/Did)",
+                minScore: 14500,
+                questions: [
+                    { type: "grammar", prompt: "Complete the emphatic sentence: 'I ___ appreciate your help.'", text: "I ___ appreciate your help.", correct: "do", options: ["am", "do", "will", "have"] },
+                    { type: "grammar", prompt: "Which auxiliary is used for emphasis in the Past Simple?", text: "Past Simple auxiliary:", correct: "did", options: ["do", "does", "did", "have"] },
+                    { type: "grammar", prompt: "Form an emphatic sentence: 'She studies hard.'", text: "Emphatic sentence:", correct: "She does study hard.", options: ["She is studying hard.", "She does study hard.", "She studying hard.", "She has study hard."] },
+                    { type: "grammar", prompt: "The main verb after the emphatic auxiliary is always in the ___ form.", text: "Main verb form:", correct: "Base form", options: ["Past tense", "Past participle", "Base form", "Gerund"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'Despite what he says, he ___ care about the environment.'", text: "He ___ care.", correct: "does", options: ["is", "do", "does", "has"] },
+                ]
+            },
+            {
+                id: 60,
+                title: "Unit 60: Inversion (Rarely/Hardly)",
+                minScore: 14750,
+                questions: [
+                    { type: "grammar", prompt: "Complete the inverted sentence: 'Rarely ___ seen such a beautiful sight.'", text: "Rarely ___ seen such a beautiful sight.", correct: "have I", options: ["I have", "I am", "have I", "I did"] },
+                    { type: "grammar", prompt: "What kind of word is placed at the beginning of the sentence to trigger inversion?", text: "Trigger word type:", correct: "Negative adverbial", options: ["Adjective", "Noun", "Negative adverbial", "Coordinating conjunction"] },
+                    { type: "grammar", prompt: "Form an inverted sentence: 'I hardly ever leave the house before 7 AM.'", text: "Inverted sentence:", correct: "Hardly ever do I leave the house before 7 AM.", options: ["Hardly ever I leave the house.", "Hardly ever do I leave the house before 7 AM.", "I do hardly ever leave the house.", "Hardly I leave the house."] },
+                    { type: "grammar", prompt: "The inverted structure resembles the word order of a ___.", text: "Resembles:", correct: "Question", options: ["Statement", "Command", "Question", "Passive voice"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'Never before ___ witnessed such destruction.'", text: "Never before ___ witnessed.", correct: "had we", options: ["we had", "we have", "had we", "did we"] },
+                ]
+            },
+            {
+                id: 61,
+                title: "Unit 61: Causative Verbs (Have/Get/Make)",
+                minScore: 15000,
+                questions: [
+                    { type: "grammar", prompt: "Which verb means 'to compel or force someone to do something'?", text: "To compel:", correct: "Make", options: ["Have", "Get", "Make", "Allow"] },
+                    { type: "grammar", prompt: "Complete the sentence with 'have': 'I must ___ my car washed tomorrow.'", text: "I must ___ my car washed.", correct: "have", options: ["get", "make", "have", "do"] },
+                    { type: "grammar", prompt: "Which verb often implies persuading someone rather than forcing them (Get + person + to + verb)?", text: "Implies persuasion:", correct: "Get", options: ["Have", "Make", "Get", "Let"] },
+                    { type: "grammar", prompt: "Form a causative sentence using 'make': (The teacher / the students / work)", text: "Causative sentence:", correct: "The teacher made the students work.", options: ["The teacher had the students work.", "The teacher got the students to work.", "The teacher made the students work.", "The teacher let the students work."] },
+                    { type: "grammar", prompt: "Fill in the blank: 'She always ___ me laugh with her jokes.'", text: "She always ___ me laugh.", correct: "makes", options: ["gets", "has", "makes", "allows"] },
+                ]
+            },
+            {
+                id: 62,
+                title: "Unit 62: Wishes and Hypothetical Situations",
+                minScore: 15250,
+                questions: [
+                    { type: "grammar", prompt: "Use 'wish' for a present, unreal situation: 'I wish I ___ taller.'", text: "I wish I ___ taller.", correct: "were", options: ["am", "was", "were", "would be"] },
+                    { type: "grammar", prompt: "Use 'wish' for a past regret: 'I wish I ___ studied harder.'", text: "I wish I ___ studied harder.", correct: "had", options: ["did", "have", "had", "would have"] },
+                    { type: "grammar", prompt: "Which phrase means 'I regret not doing this'?", text: "Meaning 'I regret not doing this':", correct: "I wish I had...", options: ["I wish I can...", "I wish I had...", "I wish I will...", "I wish I am..."] },
+                    { type: "grammar", prompt: "What tense follows 'I wish' when expressing a desire for change in the future?", text: "Tense for future change:", correct: "would + base verb", options: ["Simple Present", "Past Simple", "would + base verb", "Future Simple"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'I wish I ___ play the piano better.'", text: "I wish I ___ play the piano.", correct: "could", options: ["can", "will", "could", "must"] },
+                ]
+            },
+            {
+                id: 63,
+                title: "Unit 63: Advanced Vocabulary: Academic",
+                minScore: 15500,
+                questions: [
+                    { type: "vocabulary", prompt: "What is the academic term for 'to summarize'?", text: "Academic term:", correct: "Synthesize", options: ["Take notes", "Synthesize", "Read quickly", "Talk about"] },
+                    { type: "vocabulary", prompt: "What does 'disseminate' mean?", text: "'Disseminate' means:", correct: "spread or disperse (information)", options: ["collect data", "spread or disperse (information)", "write quickly", "argue a point"] },
+                    { type: "vocabulary", prompt: "Which word means 'a statement put forward for discussion, unproven'?", text: "Statement unproven:", correct: "Hypothesis", options: ["Fact", "Conclusion", "Hypothesis", "Summary"] },
+                    { type: "vocabulary", prompt: "What is the noun form of the verb 'demonstrate'?", text: "Noun form:", correct: "Demonstration", options: ["Demons", "Demonstrative", "Demonstration", "Demonic"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'The study aims to ___ the underlying causes of poverty.'", text: "The study aims to ___ the causes.", correct: "investigate", options: ["ignore", "believe", "investigate", "forget"] },
+                ]
+            },
+            {
+                id: 64,
+                title: "Unit 64: Advanced Vocabulary: Business",
+                minScore: 15750,
+                questions: [
+                    { type: "vocabulary", prompt: "What does 'monetary' relate to?", text: "'Monetary' relates to:", correct: "money or currency", options: ["time", "health", "money or currency", "legal issues"] },
+                    { type: "vocabulary", prompt: "What does 'consensus' mean in a business meeting?", text: "'Consensus' means:", correct: "general agreement", options: ["disagreement", "a long debate", "general agreement", "a final decision"] },
+                    { type: "vocabulary", prompt: "Which word means 'the money and assets owned by a company'?", text: "Company assets:", correct: "Capital", options: ["Labor", "Marketing", "Capital", "Overhead"] },
+                    { type: "vocabulary", prompt: "What is the verb form of the noun 'promotion'?", text: "Verb form:", correct: "Promote", options: ["Praise", "Perform", "Produce", "Promote"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'We need to create a new ___ to reach a younger audience.'", text: "We need to create a new ___.", correct: "strategy", options: ["paper", "desk", "strategy", "computer"] },
+                ]
+            },
+            {
+                id: 65,
+                title: "Unit 65: Punctuation: Commas and Semicolons",
+                minScore: 16000,
+                questions: [
+                    { type: "grammar", prompt: "Which punctuation mark is used to separate items in a list?", text: "Separate items:", correct: "Comma (,)", options: ["Semicolon (;)", "Comma (,)", "Colon (:)", "Dash (–)"] },
+                    { type: "grammar", prompt: "Which punctuation mark is used to join two closely related independent clauses?", text: "Join independent clauses:", correct: "Semicolon (;)", options: ["Comma (,)", "Semicolon (;)", "Period (.)", "Question mark (?)"] },
+                    { type: "grammar", prompt: "Complete the sentence with correct punctuation: 'She likes apples ___ bananas and oranges.'", text: "Complete the sentence:", correct: "apples, bananas and oranges.", options: ["apples bananas and oranges", "apples; bananas and oranges.", "apples, bananas and oranges.", "apples: bananas and oranges."] },
+                    { type: "grammar", prompt: "Commas are used after introductory phrases (e.g., 'In the morning ___').", text: "Use after:", correct: "Introductory phrases", options: ["Main clauses", "Relative clauses", "Introductory phrases", "Question tags"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The meeting was postponed; ___ the manager was ill.'", text: "The meeting was postponed___ the manager was ill.", correct: ";", options: [",", ";", ":", "-"] },
+                ]
+            },
+            {
+                id: 66,
+                title: "Unit 66: Punctuation: Colons and Dashes",
+                minScore: 16250,
+                questions: [
+                    { type: "grammar", prompt: "Which punctuation mark is used to introduce a list or an explanation?", text: "Introduce list/explanation:", correct: "Colon (:)", options: ["Semicolon (;)", "Comma (,)", "Colon (:)", "Dash (–)"] },
+                    { type: "grammar", prompt: "Which punctuation mark is used to indicate an abrupt change in thought or an emphatic pause?", text: "Abrupt change/pause:", correct: "Dash (–)", options: ["Colon (:)", "Semicolon (;)", "Period (.)", "Dash (–)"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'We only need three ingredients ___ flour, sugar, and eggs.'", text: "We only need three ingredients ___.", correct: ":", options: [",", ";", ":", "-"] },
+                    { type: "grammar", prompt: "What is the function of the dash in: 'He tried to open the box—it was locked.'", text: "Function:", correct: "To add an explanation/afterthought", options: ["To join two clauses", "To separate items in a list", "To add an explanation/afterthought", "To mark a question"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'There is only one solution ___ total honesty.'", text: "There is only one solution ___.", correct: ":", options: [",", ";", ":", "-"] },
+                ]
+            },
+            {
+                id: 67,
+                title: "Unit 67: Future Perfect Simple",
+                minScore: 16500,
+                questions: [
+                    { type: "grammar", prompt: "What is the structure of the Future Perfect Simple?", text: "Structure:", correct: "will have + Past Participle", options: ["will be + P.P.", "will have + P.P.", "will be + -ing", "will have been + -ing"] },
+                    { type: "grammar", prompt: "The Future Perfect Simple expresses an action that ___ by a specific time in the future.", text: "Action will be:", correct: "completed", options: ["starting", "continuous", "completed", "impossible"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'By next year, I ___ my first novel.'", text: "I ___ my first novel.", correct: "will have written", options: ["will write", "will have written", "will be writing", "have written"] },
+                    { type: "grammar", prompt: "Which phrase is commonly used with the Future Perfect?", text: "Common phrase:", correct: "By the time", options: ["Right now", "Yesterday", "By the time", "Often"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The project ___ finished by 5 PM tomorrow.'", text: "The project ___ finished.", correct: "will have been", options: ["will be", "will have been", "has been", "is"] },
+                ]
+            },
+            {
+                id: 68,
+                title: "Unit 68: Future Perfect Continuous",
+                minScore: 16750,
+                questions: [
+                    { type: "grammar", prompt: "What is the structure of the Future Perfect Continuous?", text: "Structure:", correct: "will have been + -ing", options: ["will have + P.P.", "will be + -ing", "will have been + -ing", "will be + P.P."] },
+                    { type: "grammar", prompt: "This tense emphasizes the ___ of an action up to a future point.", text: "Emphasis:", correct: "duration", options: ["completion", "result", "duration", "start"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'By the end of the day, I ___ for ten hours.'", text: "I ___ for ten hours.", correct: "will have been working", options: ["will work", "will have worked", "will have been working", "have worked"] },
+                    { type: "grammar", prompt: "Which word indicates the continuous aspect?", text: "Continuous word:", correct: "been + -ing", options: ["will", "have", "been + -ing", "by"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'How long ___ by the time you graduate?'", text: "How long ___ by the time you graduate?", correct: "will you have been studying", options: ["will you study", "will you have been studying", "do you study", "you will study"] },
+                ]
+            },
+            {
+                id: 69,
+                title: "Unit 69: Past Perfect Continuous",
+                minScore: 17000,
+                questions: [
+                    { type: "grammar", prompt: "What is the structure of the Past Perfect Continuous?", text: "Structure:", correct: "had been + -ing", options: ["have been + -ing", "had + P.P.", "had been + -ing", "was/were + -ing"] },
+                    { type: "grammar", prompt: "This tense describes a continuous action that finished just ___ another past action.", text: "Finished:", correct: "before", options: ["after", "during", "before", "simultaneously"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'He was tired because he ___ all night.'", text: "He was tired because he ___ all night.", correct: "had been driving", options: ["drove", "had been driving", "was driving", "drives"] },
+                    { type: "grammar", prompt: "Which word is an auxiliary verb in this tense?", text: "Auxiliary verb:", correct: "had", options: ["was", "were", "had", "is"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'We ___ for three hours when it finally started to rain.'", text: "We ___ for three hours.", correct: "had been walking", options: ["walked", "were walking", "had been walking", "have been walking"] },
+                ]
+            },
+            {
+                id: 70,
+                title: "Unit 70: Verbs Followed by Prepositions",
+                minScore: 17250,
+                questions: [
+                    { type: "grammar", prompt: "Which preposition follows the verb 'rely'?", text: "Preposition for 'rely':", correct: "on", options: ["at", "in", "on", "to"] },
+                    { type: "grammar", prompt: "Which preposition follows the verb 'apologize'?", text: "Preposition for 'apologize':", correct: "for", options: ["on", "with", "at", "for"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'The team consists ___ five members.'", text: "The team consists ___ five members.", correct: "of", options: ["with", "by", "of", "in"] },
+                    { type: "grammar", prompt: "Which preposition follows the verb 'look' when expressing concern?", text: "Preposition for 'look' (concern):", correct: "after", options: ["up", "into", "after", "through"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'I succeeded ___ convincing him to change his mind.'", text: "I succeeded ___ convincing him.", correct: "in", options: ["on", "at", "in", "to"] },
+                ]
+            },
+            {
+                id: 71,
+                title: "Unit 71: Adjectives Followed by Prepositions",
+                minScore: 17500,
+                questions: [
+                    { type: "grammar", prompt: "Which preposition follows the adjective 'responsible'?", text: "Preposition for 'responsible':", correct: "for", options: ["at", "to", "for", "with"] },
+                    { type: "grammar", prompt: "Which preposition follows the adjective 'keen'?", text: "Preposition for 'keen':", correct: "on", options: ["at", "in", "on", "by"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'We are concerned ___ the climate changes.'", text: "We are concerned ___ the climate changes.", correct: "about", options: ["with", "for", "about", "to"] },
+                    { type: "grammar", prompt: "Which preposition follows the adjective 'capable'?", text: "Preposition for 'capable':", correct: "of", options: ["on", "with", "of", "in"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'She is devoted ___ her work.'", text: "She is devoted ___ her work.", correct: "to", options: ["on", "for", "to", "at"] },
+                ]
+            },
+            {
+                id: 72,
+                title: "Unit 72: Complex Gerund/Infinitive Patterns",
+                minScore: 17750,
+                questions: [
+                    { type: "grammar", prompt: "Which phrase is correctly structured?", text: "Correct phrase:", correct: "There's no point in waiting.", options: ["There's no point to wait.", "There's no point in waiting.", "There's no point wait.", "There's no point to waiting."] },
+                    { type: "grammar", prompt: "The phrase 'It's worth' is typically followed by a ___.", text: "Followed by:", correct: "Gerund", options: ["Infinitive", "Base Verb", "Gerund", "Past Participle"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'I look forward ___ you soon.'", text: "I look forward ___ you soon.", correct: "to seeing", options: ["to see", "seeing", "to seeing", "see"] },
+                    { type: "grammar", prompt: "Which pattern is correct for 'Remember' (past action)?", text: "'Remember' (past action):", correct: "Remember + gerund", options: ["Remember + infinitive", "Remember + base verb", "Remember + gerund", "Remember + P.P."] },
+                    { type: "grammar", prompt: "Fill in the blank: 'They attempted ___ the mountain before dawn.'", text: "They attempted ___ the mountain.", correct: "to climb", options: ["climbing", "to climb", "climb", "climbed"] },
+                ]
+            },
+            {
+                id: 73,
+                title: "Unit 73: Cleft Sentences (It is/What I want is)",
+                minScore: 18000,
+                questions: [
+                    { type: "grammar", prompt: "Which word typically begins an 'It-cleft' sentence?", text: "Starting word:", correct: "It", options: ["That", "What", "It", "This"] },
+                    { type: "grammar", prompt: "The main function of a cleft sentence is to create ___.", text: "Function:", correct: "emphasis", options: ["confusion", "clarity", "emphasis", "brevity"] },
+                    { type: "grammar", prompt: "Rewrite for emphasis: 'John broke the window.' (It-cleft)", text: "It-cleft form:", correct: "It was John who broke the window.", options: ["John, it was, broke the window.", "It was the window John broke.", "It was John who broke the window.", "The window was broken by John."] },
+                    { type: "grammar", prompt: "Complete the 'Wh-cleft': 'What I need ___ a long vacation.'", text: "What I need ___ a long vacation.", correct: "is", options: ["are", "is", "have", "do"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'It was yesterday ___ I finally understood the problem.'", text: "It was yesterday ___ I finally understood.", correct: "that", options: ["when", "which", "that", "how"] },
+                ]
+            },
+            {
+                id: 74,
+                title: "Unit 74: Subjunctive Mood",
+                minScore: 18250,
+                questions: [
+                    { type: "grammar", prompt: "The subjunctive mood is often used after verbs expressing ___ or request.", text: "Used after verbs of:", correct: "demand", options: ["fact", "certainty", "demand", "laughter"] },
+                    { type: "grammar", prompt: "Complete the sentence (Subjunctive): 'I suggest that he ___ the committee.'", text: "I suggest that he ___ the committee.", correct: "join", options: ["joins", "joined", "join", "is joining"] },
+                    { type: "grammar", prompt: "In the present subjunctive, the verb is always in the ___ form, regardless of the subject.", text: "Verb form:", correct: "Base form", options: ["Past tense", "Past participle", "Base form", "Gerund"] },
+                    { type: "grammar", prompt: "Which sentence correctly uses the subjunctive?", text: "Correct Subjunctive:", correct: "It is essential that she be informed.", options: ["It is essential that she is informed.", "It is essential that she be informed.", "It is essential that she was informed.", "It is essential that she informs."] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The doctor recommended that I ___ a break.'", text: "The doctor recommended that I ___ a break.", correct: "take", options: ["took", "takes", "take", "am taking"] },
+                ]
+            },
+            {
+                id: 75,
+                title: "Unit 75: Ellipsis and Substitution",
+                minScore: 18500,
+                questions: [
+                    { type: "grammar", prompt: "What is 'ellipsis'?", text: "'Ellipsis' is:", correct: "omitting words from a sentence", options: ["adding words to a sentence", "omitting words from a sentence", "using long words", "using slang"] },
+                    { type: "grammar", prompt: "Which auxiliary verb is used to substitute the main verb in 'I like coffee and she does too'?", text: "Substitute verb:", correct: "do / does / did", options: ["to be", "to have", "do / does / did", "modal verbs"] },
+                    { type: "grammar", prompt: "Complete with ellipsis: 'I should call him, but I won't ___.'", text: "I should call him, but I won't ___.", correct: "(call him)", options: ["do", "won't", "(call him)", "be"] },
+                    { type: "grammar", prompt: "What word can substitute a previously mentioned noun or phrase?", text: "Substitute word:", correct: "one", options: ["it", "them", "one", "thing"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'He offered to help, and so ___ I.'", text: "He offered to help, and so ___ I.", correct: "did", options: ["do", "am", "did", "have"] },
+                ]
+            },
+            {
+                id: 76,
+                title: "Unit 76: Compound Adjectives",
+                minScore: 18750,
+                questions: [
+                    { type: "grammar", prompt: "A compound adjective is typically formed by two or more words joined by a ___.", text: "Joined by a:", correct: "hyphen", options: ["comma", "semicolon", "hyphen", "period"] },
+                    { type: "grammar", prompt: "Which phrase correctly uses a compound adjective?", text: "Correct phrase:", correct: "A well-known author", options: ["A well known author", "A well-known author", "A known-well author", "An author well known"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'She is a very ___ woman.' (adjective meaning 'with a kind heart')", text: "She is a very ___ woman.", correct: "kind-hearted", options: ["kind hearted", "kind-heart", "kind-hearted", "hearted-kind"] },
+                    { type: "grammar", prompt: "What kind of word is the second element in 'time-consuming'?", text: "Second element type:", correct: "Present participle (-ing)", options: ["Noun", "Adjective", "Present participle (-ing)", "Past tense"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'We watched a ___ documentary about the ocean.'", text: "We watched a ___ documentary.", correct: "two-hour", options: ["two hour", "two-hour", "two hours", "two-hours"] },
+                ]
+            },
+            {
+                id: 77,
+                title: "Unit 77: Redundancy and Wordiness",
+                minScore: 19000,
+                questions: [
+                    { type: "vocabulary", prompt: "Identify the redundant phrase: 'free gift'", text: "Redundant phrase:", correct: "free", options: ["free", "gift", "free gift", "none"] },
+                    { type: "vocabulary", prompt: "Which word is redundant in 'absolutely essential'?", text: "Redundant word:", correct: "absolutely", options: ["absolutely", "essential", "none", "absolutely essential"] },
+                    { type: "vocabulary", prompt: "Simplify the phrase: 'at this point in time'", text: "Simplified phrase:", correct: "now", options: ["at this point", "in time", "now", "at this time period"] },
+                    { type: "vocabulary", prompt: "Which word can replace 'for the purpose of'?", text: "Replacement word:", correct: "to", options: ["for", "purpose", "to", "in order that"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'She repeated the story ___ again.'", text: "She repeated the story ___ again.", correct: "again", options: ["again", "repeatedly", "newly", "freshly"] },
+                ]
+            },
+            {
+                id: 78,
+                title: "Unit 78: Formal vs. Informal Vocabulary",
+                minScore: 19250,
+                questions: [
+                    { type: "vocabulary", prompt: "What is the formal equivalent of 'start'?", text: "Formal equivalent:", correct: "Commence", options: ["Go", "Begin", "Commence", "Kick off"] },
+                    { type: "vocabulary", prompt: "Which word is more formal: 'get in touch' or 'contact'?", text: "More formal:", correct: "Contact", options: ["Get in touch", "Contact", "Touch", "Get"] },
+                    { type: "vocabulary", prompt: "Complete the formal sentence: 'We will ___ your request shortly.'", text: "We will ___ your request shortly.", correct: "address", options: ["look at", "address", "check out", "handle"] },
+                    { type: "vocabulary", prompt: "Which word is informal: 'reside' or 'live'?", text: "Informal word:", correct: "Live", options: ["Reside", "Live", "Inhabit", "Dwell"] },
+                    { type: "vocabulary", prompt: "Fill in the blank with the formal word: 'I ___ (need) to consult my notes.'", text: "I ___ to consult my notes.", correct: "require", options: ["want", "require", "must", "got"] },
+                ]
+            },
+            {
+                id: 79,
+                title: "Unit 79: Figurative Language: Simile/Metaphor",
+                minScore: 19500,
+                questions: [
+                    { type: "vocabulary", prompt: "Which figurative device compares two unlike things using 'like' or 'as'?", text: "Compares using 'like' or 'as':", correct: "Simile", options: ["Metaphor", "Hyperbole", "Simile", "Irony"] },
+                    { type: "vocabulary", prompt: "Which figurative device directly states one thing is another?", text: "Direct statement of identity:", correct: "Metaphor", options: ["Simile", "Metaphor", "Personification", "Alliteration"] },
+                    { type: "vocabulary", prompt: "Identify the simile: 'The cloud was a cotton ball.'", text: "Simile is:", correct: "Not present", options: ["Cloud", "Cotton ball", "Was", "Not present"] },
+                    { type: "vocabulary", prompt: "Identify the metaphor: 'The road was a ribbon of moonlight.'", text: "Metaphor is:", correct: "The road was a ribbon of moonlight.", options: ["The road", "The road was a ribbon of moonlight.", "The moonlight", "Ribbon"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'Her eyes twinkled like ___.'", text: "Her eyes twinkled like ___.", correct: "stars", options: ["fire", "stars", "water", "ice"] },
+                ]
+            },
+            {
+                id: 80,
+                title: "Unit 80: Figurative Language: Hyperbole/Irony",
+                minScore: 19750,
+                questions: [
+                    { type: "vocabulary", prompt: "Which figurative device is an extreme exaggeration for emphasis or effect?", text: "Extreme exaggeration:", correct: "Hyperbole", options: ["Metaphor", "Irony", "Hyperbole", "Simile"] },
+                    { type: "vocabulary", prompt: "Which figurative device is the expression of one's meaning by using language that normally signifies the opposite?", text: "Signifies the opposite:", correct: "Irony", options: ["Hyperbole", "Irony", "Allusion", "Paradox"] },
+                    { type: "vocabulary", prompt: "Identify the hyperbole: 'I have a million things to do.'", text: "Hyperbole is:", correct: "a million things to do", options: ["I have", "things to do", "a million things to do", "to do"] },
+                    { type: "vocabulary", prompt: "Identify the verbal irony: (Saying 'What a great day' when it's pouring rain).", text: "Verbal Irony is:", correct: "Saying the opposite of what is true.", options: ["An unexpected event.", "Saying the opposite of what is true.", "A pun.", "A logical contradiction."] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'The cake was so delicious I could eat a ___.'", text: "The cake was so delicious I could eat a ___.", correct: "horse", options: ["spoon", "fork", "plate", "horse"] },
+                ]
+            },
+            {
+                id: 81,
+                title: "Unit 81: Advanced Word Families",
+                minScore: 20000,
+                questions: [
+                    { type: "vocabulary", prompt: "What is the noun form of the verb 'perceive'?", text: "Noun form of 'perceive':", correct: "Perception", options: ["Perceiver", "Perception", "Perceptive", "Perceived"] },
+                    { type: "vocabulary", prompt: "What is the adjective form of the noun 'analysis'?", text: "Adjective form of 'analysis':", correct: "Analytical", options: ["Analyze", "Analyst", "Analytical", "Analyzed"] },
+                    { type: "vocabulary", prompt: "Complete the set: create, creative, ___ (adverb)", text: "Adverb:", correct: "Creatively", options: ["Creator", "Creation", "Creatively", "Createable"] },
+                    { type: "vocabulary", prompt: "What is the verb form of the noun 'solution'?", text: "Verb form of 'solution':", correct: "Solve", options: ["Solute", "Solvable", "Solve", "Solvable"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'The government aims to curb the problem of ___ (poverty - noun).' ", text: "The problem of ___.", correct: "poverty", options: ["poor", "poverty", "poorest", "impoverish"] },
+                ]
+            },
+            {
+                id: 82,
+                title: "Unit 82: Noun Clauses",
+                minScore: 20250,
+                questions: [
+                    { type: "grammar", prompt: "What function does a noun clause serve in a sentence?", text: "Function:", correct: "Acts as a noun", options: ["Acts as an adjective", "Acts as an adverb", "Acts as a noun", "Acts as a preposition"] },
+                    { type: "grammar", prompt: "Which word often introduces a noun clause?", text: "Introductory word:", correct: "That / what / whether", options: ["Who", "Although", "That / what / whether", "Since"] },
+                    { type: "grammar", prompt: "Identify the noun clause: 'I know what you did last summer.'", text: "Noun clause:", correct: "what you did last summer", options: ["I know", "what you did last summer", "did last summer", "you did"] },
+                    { type: "grammar", prompt: "Complete the sentence: '___ they will arrive is unknown.'", text: "___ they will arrive is unknown.", correct: "When", options: ["Although", "When", "If", "However"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The truth is ___ he lied about his past.'", text: "The truth is ___.", correct: "that", options: ["if", "where", "that", "why"] },
+                ]
+            },
+            {
+                id: 83,
+                title: "Unit 83: Adverbial Clauses of Time",
+                minScore: 20500,
+                questions: [
+                    { type: "grammar", prompt: "Which conjunction introduces an adverbial clause of time?", text: "Time conjunction:", correct: "Before / After / When", options: ["Because", "In order to", "Before / After / When", "Although"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'I will call you ___ I arrive at the hotel.'", text: "I will call you ___ I arrive.", correct: "as soon as", options: ["until", "since", "as soon as", "because"] },
+                    { type: "grammar", prompt: "In clauses of time referring to the future, what tense is used after the conjunction?", text: "Tense used:", correct: "Present Simple", options: ["Future Simple", "Present Simple", "Past Simple", "Future Perfect"] },
+                    { type: "grammar", prompt: "Which word means 'during the time that'?", text: "Meaning 'during the time that':", correct: "While", options: ["Before", "After", "While", "Until"] },
+                    { type: "grammar", prompt: "Fill in the blank: '___ the clock struck midnight, the party ended.'", text: "___ the clock struck midnight,", correct: "As soon as", options: ["While", "Since", "As soon as", "Until"] },
+                ]
+            },
+            {
+                id: 84,
+                title: "Unit 84: Adverbial Clauses of Contrast",
+                minScore: 20750,
+                questions: [
+                    { type: "grammar", prompt: "Which conjunction introduces an adverbial clause of contrast?", text: "Contrast conjunction:", correct: "Although / Even though", options: ["Since", "If", "Although / Even though", "So that"] },
+                    { type: "grammar", prompt: "Complete the sentence: '___ it was cold, she didn't wear a coat.'", text: "___ it was cold, she didn't wear a coat.", correct: "Although", options: ["Because", "Since", "Although", "In case"] },
+                    { type: "grammar", prompt: "Which word is followed by a noun or gerund (not a full clause)?", text: "Followed by Noun/Gerund:", correct: "Despite / In spite of", options: ["Although", "Even though", "Despite / In spite of", "Whereas"] },
+                    { type: "grammar", prompt: "Which conjunction is used to contrast two facts (e.g., 'A does X, ___ B does Y')?", text: "Conjunction for two facts:", correct: "Whereas", options: ["While", "Even though", "Whereas", "Though"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'The job is rewarding, ___ the salary is low.'", text: "The job is rewarding, ___ the salary is low.", correct: "though", options: ["because", "if", "though", "so"] },
+                ]
+            },
+            {
+                id: 85,
+                title: "Unit 85: Ellipsis and Substitution (Advanced)",
+                minScore: 21000,
+                questions: [
+                    { type: "grammar", prompt: "Identify the ellipsis in: 'I went to the store and bought milk.'", text: "Ellipsis is:", correct: "I", options: ["I", "to the store", "and", "milk"] },
+                    { type: "grammar", prompt: "What word is used to avoid repeating a noun phrase, replacing it with a demonstrative?", text: "Substitute word:", correct: "that / those", options: ["one", "some", "that / those", "none"] },
+                    { type: "grammar", prompt: "Complete with substitution: 'The problems of this year are worse than ___ of last year.'", text: "The problems of this year are worse than ___ of last year.", correct: "those", options: ["that", "these", "those", "them"] },
+                    { type: "grammar", prompt: "Ellipsis can be used after modal verbs. Example: 'I can sing, but she can't ___.'", text: "Omitted phrase:", correct: "(sing)", options: ["can't", "she", "(sing)", "but"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'They thought I was wrong, and I thought they were ___.'", text: "I thought they were ___.", correct: "too", options: ["so", "as well", "too", "also"] },
+                ]
+            },
+            {
+                id: 86,
+                title: "Unit 86: Restrictive and Non-Restrictive Modifiers",
+                minScore: 21250,
+                questions: [
+                    { type: "grammar", prompt: "Which type of modifier is essential to the meaning of the sentence and should NOT be separated by commas?", text: "Essential modifier:", correct: "Restrictive", options: ["Non-restrictive", "Restrictive", "Participial", "Adverbial"] },
+                    { type: "grammar", prompt: "Which type of modifier provides extra, non-essential information and IS separated by commas?", text: "Non-essential modifier:", correct: "Non-restrictive", options: ["Restrictive", "Non-restrictive", "Simple", "Complex"] },
+                    { type: "grammar", prompt: "Correct the sentence: 'My friend John is coming over.' (I have only one friend named John)", text: "Correct sentence:", correct: "My friend John is coming over.", options: ["My friend, John, is coming over.", "My friend John is coming over.", "My friend, who is John, is coming over.", "My friend (John) is coming over."] },
+                    { type: "grammar", prompt: "Identify the non-restrictive element: 'The car, which was red, broke down.'", text: "Non-restrictive element:", correct: "which was red", options: ["The car", "broke down", "which was red", "The car broke down"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'Students ___ passed the exam celebrated.' (Implies only those who passed)", text: "Students ___ passed the exam.", correct: "who", options: ["who", ", who", ", which", "that,"] },
+                ]
+            },
+            {
+                id: 87,
+                title: "Unit 87: Hedging Language",
+                minScore: 21500,
+                questions: [
+                    { type: "vocabulary", prompt: "What is 'hedging' in academic writing?", text: "'Hedging' is:", correct: "Using cautious language to avoid absolute statements", options: ["Using slang", "Using absolute statements", "Using cautious language to avoid absolute statements", "Using only nouns"] },
+                    { type: "vocabulary", prompt: "Which word is a common hedging verb?", text: "Hedging verb:", correct: "Suggest", options: ["Is", "Prove", "State", "Suggest"] },
+                    { type: "vocabulary", prompt: "Complete the sentence with a hedging adverb: 'The results ___ indicate a correlation.'", text: "The results ___ indicate a correlation.", correct: "may", options: ["definitely", "clearly", "may", "absolutely"] },
+                    { type: "vocabulary", prompt: "Which phrase suggests less certainty?", text: "Less certainty phrase:", correct: "It seems that", options: ["It is a fact that", "It seems that", "The data proves that", "Undoubtedly"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'It can ___ be argued that the economy is improving.'", text: "It can ___ be argued.", correct: "be argued", options: ["be argued", "be proved", "be shown", "be certain"] },
+                ]
+            },
+            {
+                id: 88,
+                title: "Unit 88: Reporting Verbs (Suggest/Insist/Refuse)",
+                minScore: 21750,
+                questions: [
+                    { type: "grammar", prompt: "Which verb is often followed by a gerund or a 'that' clause with the subjunctive?", text: "Followed by gerund/subjunctive:", correct: "Suggest", options: ["Say", "Tell", "Suggest", "Ask"] },
+                    { type: "grammar", prompt: "Which verb means 'to demand firmly that something happen'?", text: "To demand firmly:", correct: "Insist", options: ["Recommend", "Propose", "Insist", "Request"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'She refused ___ the documents.'", text: "She refused ___ the documents.", correct: "to sign", options: ["signing", "to sign", "sign", "signed"] },
+                    { type: "grammar", prompt: "Which verb is followed by an infinitive with 'to'?", text: "Followed by infinitive with 'to':", correct: "Agree", options: ["Admit", "Deny", "Agree", "Finish"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'They suggested ___ dinner at the new restaurant.'", text: "They suggested ___ dinner.", correct: "having", options: ["have", "to have", "having", "had"] },
+                ]
+            },
+            {
+                id: 89,
+                title: "Unit 89: Vocabulary: Technology",
+                minScore: 22000,
+                questions: [
+                    { type: "vocabulary", prompt: "What is the term for a malicious program designed to damage or disrupt a system?", text: "Malicious program:", correct: "Malware", options: ["Hardware", "Software", "Malware", "Operating system"] },
+                    { type: "vocabulary", prompt: "What does 'algorithm' mean?", text: "'Algorithm' means:", correct: "A set of rules to solve a problem", options: ["A type of computer screen", "A set of rules to solve a problem", "A musical instrument", "A coding language"] },
+                    { type: "vocabulary", prompt: "Which word describes the process of converting data into a code to prevent unauthorized access?", text: "Data conversion to code:", correct: "Encryption", options: ["Debugging", "Encryption", "Streaming", "Rendering"] },
+                    { type: "vocabulary", prompt: "What does 'interface' refer to?", text: "'Interface' refers to:", correct: "The point where two systems meet", options: ["A type of network", "The physical computer", "The point where two systems meet", "A type of database"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'The network requires a robust ___ to prevent data loss.'", text: "The network requires a robust ___.", correct: "infrastructure", options: ["keyboard", "chair", "infrastructure", "pen"] },
+                ]
+            },
+            {
+                id: 90,
+                title: "Unit 90: Vocabulary: Environment",
+                minScore: 22250,
+                questions: [
+                    { type: "vocabulary", prompt: "What is the term for the gradual rise in the Earth's average temperature?", text: "Temperature rise:", correct: "Global warming", options: ["Acid rain", "Global warming", "Deforestation", "Biodiversity"] },
+                    { type: "vocabulary", prompt: "What does 'biodegradable' mean?", text: "'Biodegradable' means:", correct: "capable of being decomposed by bacteria", options: ["toxic", "capable of being decomposed by bacteria", "non-recyclable", "man-made"] },
+                    { type: "vocabulary", prompt: "Which word means 'the destruction of forests by cutting down or burning trees'?", text: "Forest destruction:", correct: "Deforestation", options: ["Afforestation", "Conservation", "Deforestation", "Reforestation"] },
+                    { type: "vocabulary", prompt: "What is the scientific study of the relationships between living organisms and their environment?", text: "Scientific study:", correct: "Ecology", options: ["Geology", "Ecology", "Astronomy", "Botany"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'We must reduce our carbon ___ to fight climate change.'", text: "We must reduce our carbon ___.", correct: "footprint", options: ["hand", "footprint", "finger", "toe"] },
+                ]
+            },
+            {
+                id: 91,
+                title: "Unit 91: Vocabulary: Law and Order",
+                minScore: 22500,
+                questions: [
+                    { type: "vocabulary", prompt: "What is the term for a formal accusation of a crime?", text: "Formal accusation:", correct: "Indictment", options: ["Verdict", "Sentence", "Indictment", "Plea"] },
+                    { type: "vocabulary", prompt: "What does 'testimony' mean in a courtroom?", text: "'Testimony' means:", correct: "A formal written or spoken statement", options: ["A final ruling", "A formal written or spoken statement", "The jury's decision", "A lawyer's argument"] },
+                    { type: "vocabulary", prompt: "Which word means 'a binding agreement between two or more parties'?", text: "Binding agreement:", correct: "Contract", options: ["Meeting", "Suggestion", "Contract", "Proposal"] },
+                    { type: "vocabulary", prompt: "What is the noun form of the verb 'prosecute'?", text: "Noun form:", correct: "Prosecution", options: ["Prosecutor", "Prosecution", "Prose", "Process"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'The jury delivered a guilty ___ after two hours of deliberation.'", text: "The jury delivered a guilty ___.", correct: "verdict", options: ["judge", "lawyer", "verdict", "case"] },
+                ]
+            },
+            {
+                id: 92,
+                title: "Unit 92: Vocabulary: Abstract Nouns",
+                minScore: 22750,
+                questions: [
+                    { type: "vocabulary", prompt: "Which of these is an abstract noun?", text: "Abstract Noun:", correct: "Happiness", options: ["Chair", "Happiness", "Water", "Dog"] },
+                    { type: "vocabulary", prompt: "What does 'benevolence' mean?", text: "'Benevolence' means:", correct: "kindness or goodwill", options: ["cruelty", "wealth", "kindness or goodwill", "sadness"] },
+                    { type: "vocabulary", prompt: "Which word means 'the state of being grateful'?", text: "State of being grateful:", correct: "Gratitude", options: ["Anger", "Gratitude", "Laughter", "Sorrow"] },
+                    { type: "vocabulary", prompt: "What is the abstract noun related to the adjective 'wise'?", text: "Abstract noun for 'wise':", correct: "Wisdom", options: ["Wiser", "Wisely", "Wisdom", "Wiseness"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'The company operates with complete ___ (honesty - adjective).' ", text: "The company operates with complete ___.", correct: "honesty", options: ["honest", "honestly", "honesty", "honors"] },
+                ]
+            },
+            {
+                id: 93,
+                title: "Unit 93: Phrasal Verbs: Common Errors",
+                minScore: 23000,
+                questions: [
+                    { type: "grammar", prompt: "Correct the error: 'I look forward for hearing from you.'", text: "Correction:", correct: "to hearing", options: ["for hearing", "to hear", "to hearing", "hearing"] },
+                    { type: "grammar", prompt: "Which phrasal verb means 'to invent or create'?", text: "Meaning 'to invent':", correct: "make up", options: ["make out", "make up", "make over", "make for"] },
+                    { type: "grammar", prompt: "Identify the incorrect usage: 'She took the pen up.' (Intransitive)", text: "Incorrect usage:", correct: "She took the pen up.", options: ["She took up the pen.", "She took the pen up.", "She took up the hobby.", "The plane took off."] },
+                    { type: "grammar", prompt: "Which phrasal verb is separable (object can go in between)?", text: "Separable phrasal verb:", correct: "turn off", options: ["run into", "get up", "turn off", "look after"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'We ran ___ the fence to avoid the dog.' (meaning 'away from')", text: "We ran ___ the fence.", correct: "from", options: ["into", "from", "over", "along"] },
+                ]
+            },
+            {
+                id: 94,
+                title: "Unit 94: Tense Review: Advanced Usage",
+                minScore: 23250,
+                questions: [
+                    { type: "grammar", prompt: "Which tense emphasizes a repeated action in the past, often with 'always'?", text: "Repeated past action:", correct: "Past Continuous (with 'always')", options: ["Simple Past", "Past Perfect", "Past Continuous (with 'always')", "Simple Present"] },
+                    { type: "grammar", prompt: "The phrase 'It is time you did something' uses which tense after 'it is time'?", text: "Tense after 'it is time':", correct: "Past Simple", options: ["Present Simple", "Future Simple", "Past Simple", "Past Perfect"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'It's high time you ___ for yourself.'", text: "It's high time you ___ for yourself.", correct: "started", options: ["start", "will start", "started", "have started"] },
+                    { type: "grammar", prompt: "Which tense is used in academic writing to state universal facts and general truths?", text: "Tense for universal truths:", correct: "Present Simple", options: ["Future Simple", "Present Perfect", "Present Simple", "Past Simple"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'By the time she retires, she ___ teaching for thirty years.'", text: "She ___ teaching for thirty years.", correct: "will have been", options: ["has been", "is", "will have been", "was"] },
+                ]
+            },
+            {
+                id: 95,
+                title: "Unit 95: Conditional Review: Advanced Usage",
+                minScore: 23500,
+                questions: [
+                    { type: "grammar", prompt: "Identify the correct usage of 'unless': 'You won't pass ___ you study.'", text: "Correct usage:", correct: "unless you study", options: ["unless you don't study", "unless you study", "unless studying", "unless not study"] },
+                    { type: "grammar", prompt: "The phrase 'as long as' means the same as ___ in conditional sentences.", text: "Means the same as:", correct: "provided that / if", options: ["if only", "provided that / if", "unless", "in case"] },
+                    { type: "grammar", prompt: "Complete the sentence: '___ you apologize, I will forgive you.'", text: "___ you apologize, I will forgive you.", correct: "Provided that", options: ["If only", "Unless", "Provided that", "But for"] },
+                    { type: "grammar", prompt: "Which conditional is used for advice or moral obligation (If... then... should/must)?", text: "Conditional for advice/obligation:", correct: "First Conditional variant", options: ["Zero Conditional", "First Conditional variant", "Second Conditional", "Third Conditional"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'If you need help, you ___ ask me.'", text: "If you need help, you ___ ask me.", correct: "should", options: ["would", "could have", "should", "had"] },
+                ]
+            },
+            {
+                id: 96,
+                title: "Unit 96: Passive/Active Review",
+                minScore: 23750,
+                questions: [
+                    { type: "grammar", prompt: "When is the Passive Voice generally preferred in writing?", text: "Preferred when:", correct: "The agent is unknown or unimportant", options: ["The agent is the focus", "The agent is unknown or unimportant", "The verb is simple", "The sentence is short"] },
+                    { type: "grammar", prompt: "Change to Active Voice: 'The meeting was called off by the chairman.'", text: "Active form:", correct: "The chairman called off the meeting.", options: ["The chairman called off the meeting.", "The meeting called off the chairman.", "The chairman was called off the meeting.", "The meeting called off."] },
+                    { type: "grammar", prompt: "Complete the passive sentence: 'The documents ___ sent last week.'", text: "The documents ___ sent last week.", correct: "were", options: ["was", "are", "were", "is"] },
+                    { type: "grammar", prompt: "Identify the tense: 'The presentation has been prepared.'", text: "Tense:", correct: "Present Perfect Passive", options: ["Present Perfect Active", "Past Simple Passive", "Present Perfect Passive", "Future Passive"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'We ___ (deliver - passive) the food by 7 PM tomorrow.'", text: "The food ___ delivered.", correct: "will be", options: ["will be", "is", "was", "will have"] },
+                ]
+            },
+            {
+                id: 97,
+                title: "Unit 97: Tense Review: Focus on Time Markers",
+                minScore: 24000,
+                questions: [
+                    { type: "grammar", prompt: "Which time marker is usually associated with Present Perfect Simple?", text: "Present Perfect Simple marker:", correct: "Yet / Already", options: ["Yesterday", "At 5 PM", "Yet / Already", "Next month"] },
+                    { type: "grammar", prompt: "Which time marker is used with Simple Past?", text: "Simple Past marker:", correct: "Last week", options: ["Next week", "Since 2020", "Last week", "For three hours"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'She had finished her work ___ I arrived.'", text: "She had finished her work ___ I arrived.", correct: "before", options: ["now", "before", "tomorrow", "always"] },
+                    { type: "grammar", prompt: "Which tense is used with 'while' to describe two simultaneous actions in the past?", text: "Simultaneous past actions:", correct: "Past Continuous", options: ["Simple Past", "Past Continuous", "Present Perfect", "Simple Present"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'They ___ (live) in Paris since 2018.'", text: "They ___ in Paris since 2018.", correct: "have lived / have been living", options: ["live", "lived", "have lived / have been living", "will live"] },
+                ]
+            },
+            {
+                id: 98,
+                title: "Unit 98: Modals Review: Degrees of Certainty",
+                minScore: 24250,
+                questions: [
+                    { type: "grammar", prompt: "Which modal verb expresses near 100% certainty (logical deduction)?", text: "Near 100% certainty:", correct: "Must", options: ["Might", "Could", "Must", "May"] },
+                    { type: "grammar", prompt: "Which modal verb expresses 50% possibility?", text: "50% possibility:", correct: "May / Might / Could", options: ["Will", "Must", "May / Might / Could", "Shall"] },
+                    { type: "grammar", prompt: "Complete the sentence: 'He hasn't slept for 24 hours. He ___ be tired.'", text: "He ___ be tired.", correct: "must", options: ["can", "might", "must", "should"] },
+                    { type: "grammar", prompt: "Which modal is used to express a polite request?", text: "Polite request modal:", correct: "Could / Would", options: ["Must", "Can", "Could / Would", "Shall"] },
+                    { type: "grammar", prompt: "Fill in the blank: 'That rumor ___ (not) be true.' (very low certainty)", text: "That rumor ___ be true.", correct: "can't / couldn't", options: ["mustn't", "shouldn't", "can't / couldn't", "won't"] },
+                ]
+            },
+            {
+                id: 99,
+                title: "Unit 99: Vocabulary & Idioms Review",
+                minScore: 24500,
+                questions: [
+                    { type: "vocabulary", prompt: "What does the idiom 'barking up the wrong tree' mean?", text: "Meaning:", correct: "making a mistake about the identity or cause of something", options: ["climbing a tree", "making a mistake about the identity or cause of something", "shouting loudly", "being aggressive"] },
+                    { type: "vocabulary", prompt: "Which word is a synonym for 'crucial'?", text: "Synonym for 'crucial':", correct: "Essential", options: ["Minor", "Optional", "Essential", "Simple"] },
+                    { type: "vocabulary", prompt: "Complete the collocation: '___ a decision.'", text: "Complete the collocation:", correct: "Make", options: ["Do", "Take", "Make", "Give"] },
+                    { type: "vocabulary", prompt: "What does the phrasal verb 'call off' mean?", text: "'Call off' means:", correct: "cancel", options: ["start", "cancel", "postpone", "telephone"] },
+                    { type: "vocabulary", prompt: "Fill in the blank: 'This report is highly ___ (relevant) to the current situation.'", text: "This report is highly ___.", correct: "pertinent", options: ["casual", "obsolete", "pertinent", "redundant"] },
+                ]
+            },
+            {
+                id: 100,
+                title: "Unit 100: Final Assessment (Mixed Grammar & Vocab)",
+                minScore: 24750,
+                questions: [
+                    { type: "grammar", prompt: "Choose the correct article: 'She is ___ best student in the class.'", text: "She is ___ best student.", correct: "the", options: ["a", "an", "the", "none"] },
+                    { type: "grammar", prompt: "Complete the conditional: 'If I were you, I ___ apologized.'", text: "I ___ apologized.", correct: "would have", options: ["will have", "would have", "would", "had"] },
+                    { type: "vocabulary", prompt: "What is the plural of 'foot'?", text: "Plural of 'foot':", correct: "feet", options: ["foots", "feets", "foot's", "feet"] },
+                    { type: "grammar", prompt: "Change to Passive: 'Everyone knows the answer.'", text: "Passive form:", correct: "The answer is known by everyone.", options: ["The answer is known by everyone.", "The answer knew by everyone.", "The answer is knowing by everyone.", "The answer was known."] },
+                    { type: "vocabulary", prompt: "What does 'break the ice' mean?", text: "'Break the ice' means:", correct: "To start a conversation in a formal setting", options: ["To break something cold", "To start a conversation in a formal setting", "To end a relationship", "To cause trouble"] },
+                ]
+            },
+            
+        ];
+
+        // --- GAME STATE VARIABLES ---
+        let state = {
+            currentLessonId: 1,
+            currentQuestionIndex: 0,
+            score: 0,
+            hearts: 3,
+            maxScore: LESSONS.reduce((sum, lesson) => sum + lesson.questions.length, 0) * 50, // 50 points per question
+            isLessonView: true,
+            selectedOption: null,
+            isChecking: false,
+        };
+        const SCORE_PER_QUESTION = 50;
+
+        // --- DOM REFERENCES ---
+        const loadingScreen = document.getElementById('loading-screen');
+        const gameHeader = document.getElementById('game-header');
+        const scoreDisplay = document.getElementById('score-display');
+        const heartsDisplay = document.getElementById('hearts-display');
+        const gameContainer = document.getElementById('game-container');
+        const feedbackModal = document.getElementById('feedback-modal');
+        const feedbackMessage = document.getElementById('feedback-message');
+        const feedbackDetails = document.getElementById('feedback-details');
+        const nextButton = document.getElementById('next-button');
+
+        // --- FIREBASE INITIALIZATION & AUTHENTICATION ---
+        async function setupFirebase() {
+            try {
+                if (firebaseConfig) {
+                    const app = initializeApp(firebaseConfig);
+                    db = getFirestore(app);
+                    auth = getAuth(app);
+
+                    // Sign in with custom token or anonymously
+                    if (initialAuthToken) {
+                        await signInWithCustomToken(auth, initialAuthToken);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+
+                    // Set up Auth State Listener
+                    onAuthStateChanged(auth, (user) => {
+                        if (user) {
+                            userId = user.uid;
+                            isAuthReady = true;
+                            loadGameState(userId);
+                        } else {
+                            // Should not happen if signInAnonymously is successful, but fall back gracefully
+                            userId = crypto.randomUUID();
+                            isAuthReady = true;
+                            loadGameState(userId);
+                        }
+                    });
+                } else {
+                    console.error("Firebase config is missing. Running in local-only mode.");
+                    userId = crypto.randomUUID();
+                    isAuthReady = true;
+                    hideLoadingScreen();
+                    renderGame();
+                }
+            } catch (error) {
+                console.error("Error setting up Firebase:", error);
+                // Fallback to local mode on severe error
+                userId = crypto.randomUUID();
+                isAuthReady = true;
+                hideLoadingScreen();
+                renderGame();
+            }
+        }
+
+        // --- FIRESTORE DATA HANDLING ---
+        function getDocumentRef(uid) {
+            // Using a private data path: /artifacts/{appId}/users/{userId}/game_state/{docId}
+            return doc(db, "artifacts", appId, "users", uid, "game_state", "linguaquest_progress");
+        }
+
+        function saveGameState() {
+            if (!db || !userId) return;
+
+            const safeState = {
+                currentLessonId: state.currentLessonId,
+                currentQuestionIndex: state.currentQuestionIndex,
+                score: state.score,
+                hearts: state.hearts,
+            };
+
+            setDoc(getDocumentRef(userId), safeState, { merge: true })
+                .catch(error => console.error("Error writing document:", error));
+        }
+
+        function loadGameState(uid) {
+            if (!db || !uid || !isAuthReady) return;
+
+            if (unsubscribeSnapshot) {
+                unsubscribeSnapshot(); // Stop previous listener if any
+            }
+
+            unsubscribeSnapshot = onSnapshot(getDocumentRef(uid), (doc) => {
+                if (doc.exists()) {
+                    const savedState = doc.data();
+                    state = { ...state, ...savedState };
+                    console.log("Game state loaded/updated from Firestore:", savedState);
+                } else {
+                    console.log("No game state found. Starting new game.");
+                    saveGameState(); // Save initial state
+                }
+                hideLoadingScreen();
+                renderGame();
+            }, (error) => {
+                console.error("Error listening to document:", error);
+                hideLoadingScreen();
+                renderGame();
+            });
+        }
+
+        // --- GAME LOGIC ---
+
+        function updateHeader() {
+            scoreDisplay.textContent = state.score;
+            heartsDisplay.innerHTML = Array(state.hearts).fill('<span title="Lives">❤️</span>').join('');
+        }
+
+        function getLesson(id) {
+            return LESSONS.find(l => l.id === id);
+        }
+
+        function getNextAvailableLesson() {
+            let nextLesson = null;
+            for (const lesson of LESSONS) {
+                if (state.score >= lesson.minScore) {
+                    nextLesson = lesson;
+                } else {
+                    break;
+                }
+            }
+            return nextLesson;
+        }
+
+        function findCurrentLesson() {
+            const lesson = getLesson(state.currentLessonId);
+            if (lesson && state.score >= lesson.minScore) {
+                return lesson;
+            }
+            // If the current lesson is no longer accessible (score dropped, or a new lesson is available), find the highest accessible one.
+            const highestAccessibleLesson = getNextAvailableLesson();
+            if (highestAccessibleLesson) {
+                state.currentLessonId = highestAccessibleLesson.id;
+                state.currentQuestionIndex = 0; // Reset question index when switching lessons
+                return highestAccessibleLesson;
+            }
+            return LESSONS[0]; // Fallback to Unit 1
+        }
+
+        function showLessonView() {
+            state.isLessonView = true;
+            state.selectedOption = null;
+            state.isChecking = false;
+            gameContainer.innerHTML = '';
+            hideFeedbackModal();
+
+            const currentLesson = findCurrentLesson();
+            const lockedLessons = LESSONS.filter(l => l.minScore > state.score);
+
+            // Lesson Title/Progress Header
+            const headerHTML = `
+                <div class="w-full text-center mb-6">
+                    <h1 class="text-3xl font-bold text-blue-600 mb-2">LinguaQuest</h1>
+                    <p class="text-gray-500">Your current score: ${state.score} / ${state.maxScore}</p>
+                </div>
+            `;
+            gameContainer.insertAdjacentHTML('beforeend', headerHTML);
+
+            // Current Lesson Card
+            const currentLessonCard = `
+                <div id="current-lesson-card" class="w-full bg-white p-6 rounded-xl shadow-xl border-b-4 border-blue-500 mb-8">
+                    <h2 class="text-xl font-bold mb-3 text-blue-800">Current Focus:</h2>
+                    <p class="text-2xl font-extrabold text-gray-800 mb-4">${currentLesson.title}</p>
+                    <button onclick="window.game.startQuiz()" class="w-full p-3 bg-green-500 text-white font-bold rounded-lg hover:bg-green-600 transition duration-150 active:scale-[.99] shadow-md">
+                        Start Quiz (${currentLesson.questions.length} Questions)
+                    </button>
+                    <p class="text-sm text-gray-500 mt-2 text-center">Score: ${state.score} | Lives: ${state.hearts}</p>
+                </div>
+            `;
+            gameContainer.insertAdjacentHTML('beforeend', currentLessonCard);
+
+            // Locked Lessons List
+            if (lockedLessons.length > 0) {
+                const lockedHTML = `
+                    <div class="w-full bg-gray-100 p-4 rounded-xl shadow-inner">
+                        <h3 class="text-lg font-semibold text-gray-700 mb-3 border-b pb-2">Next Units (${lockedLessons.length} Locked)</h3>
+                        <ul class="space-y-2">
+                            ${lockedLessons.map(l => `
+                                <li class="p-3 bg-white rounded-lg shadow flex justify-between items-center opacity-50">
+                                    <span class="font-medium text-gray-700">${l.title}</span>
+                                    <span class="text-sm font-semibold text-red-500">🔒 Score ${l.minScore} needed</span>
+                                </li>
+                            `).join('')}
+                        </ul>
+                    </div>
+                `;
+                gameContainer.insertAdjacentHTML('beforeend', lockedHTML);
+            }
+            saveGameState();
+        }
+
+        function showQuestionView() {
+            state.isLessonView = false;
+            state.selectedOption = null;
+            state.isChecking = false;
+            gameContainer.innerHTML = '';
+            hideFeedbackModal();
+
+            const currentLesson = getLesson(state.currentLessonId);
+            const question = currentLesson.questions[state.currentQuestionIndex];
+            if (!question) {
+                // If question index is out of bounds, finish the lesson
+                finishLesson();
+                return;
+            }
+
+            // Create the HTML structure for the question
+            const questionHTML = `
+                <div class="w-full bg-white p-6 rounded-xl shadow-xl mb-4">
+                    <h2 class="text-xl font-bold text-blue-700 mb-4">Unit ${currentLesson.id}: ${currentLesson.title}</h2>
+                    <div class="progress-bar w-full h-2 bg-gray-200 rounded-full mb-6 overflow-hidden">
+                        <div class="progress-bar-fill h-full rounded-full" style="width: ${((state.currentQuestionIndex + 1) / currentLesson.questions.length) * 100}%"></div>
+                    </div>
+                    <p class="text-gray-500 mb-2">Question ${state.currentQuestionIndex + 1} of ${currentLesson.questions.length}</p>
+                    <p class="text-2xl font-extrabold text-gray-900 mb-6">${question.prompt}</p>
+                </div>
+
+                <div id="options-container" class="w-full space-y-3">
+                    ${question.options.map((option, index) => `
+                        <button
+                            id="option-${index}"
+                            data-value="${option}"
+                            onclick="window.game.selectOption('${option}')"
+                            class="option-button w-full p-4 bg-white border-2 border-gray-200 text-left rounded-xl text-lg font-semibold text-gray-700 transition duration-100 hover:bg-blue-50 hover:border-blue-400 active:scale-[.99] shadow-sm"
+                        >
+                            ${option}
+                        </button>
+                    `).join('')}
+                </div>
+
+                <div class="w-full mt-6">
+                    <button id="check-button" onclick="window.game.checkAnswer()" disabled class="w-full p-4 bg-gray-300 text-gray-600 font-bold rounded-xl text-lg transition-all duration-200 shadow-md">
+                        Check Answer
+                    </button>
+                </div>
+            `;
+            gameContainer.insertAdjacentHTML('beforeend', questionHTML);
+        }
+
+        function selectOption(value) {
+            if (state.isChecking) return;
+
+            state.selectedOption = value;
+            const optionsContainer = document.getElementById('options-container');
+            const buttons = optionsContainer.querySelectorAll('.option-button');
+            const checkButton = document.getElementById('check-button');
+
+            buttons.forEach(button => {
+                button.classList.remove('border-blue-500', 'bg-blue-100');
+                if (button.getAttribute('data-value') === value) {
+                    button.classList.add('border-blue-500', 'bg-blue-100');
+                }
+            });
+
+            checkButton.disabled = false;
+            checkButton.classList.remove('bg-gray-300', 'text-gray-600');
+            checkButton.classList.add('bg-blue-600', 'text-white', 'hover:bg-blue-700');
+        }
+
+        function checkAnswer() {
+            if (state.isChecking || !state.selectedOption) return;
+
+            state.isChecking = true;
+            const currentLesson = getLesson(state.currentLessonId);
+            const question = currentLesson.questions[state.currentQuestionIndex];
+            const isCorrect = state.selectedOption === question.correct;
+
+            // Disable all buttons and show feedback on the selected one
+            const optionsContainer = document.getElementById('options-container');
+            const buttons = optionsContainer.querySelectorAll('.option-button');
+            buttons.forEach(button => {
+                button.onclick = null; // Disable clicking
+                button.classList.remove('hover:bg-blue-50', 'hover:border-blue-400', 'active:scale-[.99]');
+
+                const optionValue = button.getAttribute('data-value');
+                if (optionValue === question.correct) {
+                    button.classList.add('correct', 'border-green-500', 'shadow-lg');
+                } else if (optionValue === state.selectedOption) {
+                    button.classList.add('incorrect', 'border-red-500', 'shadow-lg');
+                }
+            });
+
+            if (isCorrect) {
+                state.score += SCORE_PER_QUESTION;
+                showFeedbackModal('Correct!', `You earned ${SCORE_PER_QUESTION} points.`, 'bg-green-500', 'Continue', nextQuestion);
+            } else {
+                state.hearts--;
+                if (state.hearts <= 0) {
+                    showFeedbackModal('Incorrect!', `The correct answer was: <strong>${question.correct}</strong>. Game Over!`, 'bg-red-500', 'Restart Progress', restartGame);
+                } else {
+                    showFeedbackModal('Incorrect!', `The correct answer was: <strong>${question.correct}</strong>. You lost one heart.`, 'bg-red-500', 'Continue', nextQuestion);
+                }
+            }
+
+            updateHeader();
+            saveGameState();
+        }
+
+        function nextQuestion() {
+            const currentLesson = getLesson(state.currentLessonId);
+
+            if (state.hearts <= 0) {
+                restartGame();
+                return;
+            }
+
+            state.currentQuestionIndex++;
+            if (state.currentQuestionIndex < currentLesson.questions.length) {
+                showQuestionView();
+            } else {
+                finishLesson();
+            }
+        }
+
+        function finishLesson() {
+            hideFeedbackModal();
+            const currentLesson = getLesson(state.currentLessonId);
+            state.currentLessonId++;
+            state.currentQuestionIndex = 0;
+
+            const nextLesson = getLesson(state.currentLessonId);
+            if (!nextLesson) {
+                // All lessons complete!
+                showCompletionScreen();
+                return;
+            }
+
+            // Check if the next lesson is unlocked
+            if (state.score >= nextLesson.minScore) {
+                showFeedbackModal('Unit Complete!', `You unlocked ${nextLesson.title}! Ready for the next challenge?`, 'bg-blue-600', 'Continue to Units', showLessonView);
+            } else {
+                showFeedbackModal('Unit Complete!', `You finished ${currentLesson.title}! Keep going to reach Unit ${nextLesson.id} (Score ${nextLesson.minScore} needed).`, 'bg-blue-600', 'Back to Units', showLessonView);
+            }
+            saveGameState();
+        }
+
+        function restartGame() {
+            state.score = 0;
+            state.hearts = 3;
+            state.currentLessonId = 1;
+            state.currentQuestionIndex = 0;
+            showLessonView();
+            updateHeader();
+            saveGameState();
+        }
+
+        function showCompletionScreen() {
+            gameContainer.innerHTML = `
+                <div class="w-full bg-yellow-100 p-8 rounded-xl shadow-2xl text-center">
+                    <h2 class="text-4xl font-extrabold text-yellow-600 mb-4">🏆 Congratulations! 🏆</h2>
+                    <p class="text-2xl text-gray-800 mb-6">You have completed all 100 units of LinguaQuest!</p>
+                    <p class="text-lg text-gray-600 mb-8">Your final score: <strong>${state.score}</strong> out of a maximum of ${state.maxScore} possible points.</p>
+                    <button onclick="window.game.restartGame()" class="w-full p-4 bg-purple-600 text-white font-bold rounded-xl text-lg hover:bg-purple-700 transition duration-150 shadow-lg">
+                        Start Over
+                    </button>
+                    <p class="mt-4 text-sm text-gray-500">Practice makes perfect!</p>
+                </div>
+            `;
+            hideFeedbackModal();
+            saveGameState();
+        }
+
+        // --- UI UTILITIES ---
+
+        function showFeedbackModal(message, details, colorClass, buttonText, action) {
+            feedbackModal.classList.remove('translate-y-full');
+            feedbackModal.classList.add('bg-white', colorClass.replace('bg-', 'border-t-4 border-'));
+
+            feedbackMessage.innerHTML = message;
+            feedbackDetails.innerHTML = details;
+
+            nextButton.textContent = buttonText;
+            nextButton.className = `w-full p-4 text-white font-bold rounded-xl text-lg transition-all duration-200 hover:opacity-90 active:scale-[.98] shadow-md ${colorClass}`;
+            nextButton.onclick = () => {
+                hideFeedbackModal();
+                action();
+            };
+        }
+
+        function hideFeedbackModal() {
+            feedbackModal.classList.add('translate-y-full');
+            // Reset state
+            state.selectedOption = null;
+            state.isChecking = false;
+        }
+
+        function hideLoadingScreen() {
+            loadingScreen.classList.add('opacity-0');
+            gameHeader.classList.remove('scale-0', 'opacity-0');
+            gameHeader.classList.add('scale-100', 'opacity-100');
+            setTimeout(() => loadingScreen.style.display = 'none', 500);
+        }
+
+        function renderGame() {
+            updateHeader();
+            if (state.isLessonView) {
+                showLessonView();
+            } else {
+                showQuestionView();
+            }
+        }
+
+        // Expose functions globally for HTML onclick attributes
+        window.game = {
+            startQuiz: () => {
+                const currentLesson = getLesson(state.currentLessonId);
+                state.currentQuestionIndex = 0;
+                showQuestionView();
+            },
+            selectOption,
+            checkAnswer,
+            restartGame,
+        };
+
+        // --- START APPLICATION ---
+        setupFirebase();
+    </script>
+</body>
+</html>
